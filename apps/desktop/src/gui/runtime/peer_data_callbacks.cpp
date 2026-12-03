@@ -173,12 +173,12 @@ void PeerEventHandler::OnReceiveDataBuffer(
     return;
   } else if (source_id == runtime->clipboard_label_) {
     if (size > 0) {
-      if (viewer && !viewer->clipboard_allowed_.load()) {
+      if (viewer && !viewer->CanSyncClipboard()) {
         return;
       }
 
       runtime->clipboard_.QueueRemoteText(
-          data, size, viewer ? remote_id : std::string{}, {},
+          data, size, viewer ? remote_id : std::string{},
           viewer ? std::function<bool()>{} : [runtime, remote_id] {
             return runtime->IsAuthorizedController(remote_id);
           });
@@ -520,6 +520,7 @@ void PeerEventHandler::OnReceiveDataBuffer(
       if (props && source_id == props->control_data_label_) {
         std::lock_guard lock(props->remote_version_mutex_);
         props->remote_host_info_received_ = true;
+        props->relative_mouse_supported_ = remote_action.i.supports_relative_mouse;
         props->microphone_supported_ = remote_action.i.supports_microphone;
         props->remote_platform_ = remote_action.i.platform;
         props->recent_platform_ = remote_action.i.platform;
@@ -615,6 +616,7 @@ void PeerEventHandler::OnReceiveDataBuffer(
     }
   } else {
     if (remote_action.type == ControlType::audio_capture) {
+      runtime->preview_subscriptions_.SetLegacyAudio(remote_id, remote_action.a);
       if (runtime->managed_host_frontend_ && !handler->IsDirect()) {
         if (remote_action.a) runtime->devices_.StartSpeakerCapturer();
         return;
@@ -627,8 +629,8 @@ void PeerEventHandler::OnReceiveDataBuffer(
                                          wire_id.size(), paused);
       if (remote_action.a)
         runtime->devices_.StartSpeakerCapturer();
-      else if (ret != 0)
-        // Legacy/web transports without the per-peer API retain their fallback.
+      else if (ret != 0 && !runtime->preview_subscriptions_.WantsAudio(runtime->ConnectedControllers()))
+        // On legacy transports stop shared capture only after the last listener.
         runtime->devices_.StopSpeakerCapturer();
     }
   }
