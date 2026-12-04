@@ -1440,7 +1440,11 @@ struct GuiApplication::SlintUi {
 GuiApplication::GuiApplication(std::unique_ptr<ConfigCenter> config) {
   config_center_ = std::move(config);
 }
-GuiApplication::~GuiApplication() = default;
+GuiApplication::~GuiApplication() {
+#if defined(__linux__) && !defined(__OHOS__)
+  crossdesk_set_wayland_keyboard_observer(nullptr, nullptr);
+#endif
+}
 
 int GuiApplication::Run(bool login_launch) {
 #ifndef __OHOS__
@@ -1488,7 +1492,7 @@ int GuiApplication::Run(bool login_launch) {
       } while (IsUnattendedEnabled() && !IsCurrentSessionUserDesktopActive());
     }
     std::string identity_error;
-    if (!PrepareSharedGuiIdentity(true, &identity_error)) {
+    if (!AttachExistingGuiIdentity(identity_error)) {
       // Startup has already retried transient I/O. A new process would reset
       // the retry budget and hide a persistent failure.
       platform::WindowsRuntimeDaemon::Instance().Shutdown(false);
@@ -1543,15 +1547,18 @@ int GuiApplication::Run(bool login_launch) {
 #endif
 #ifdef _WIN32
   // Older credential caches and trust stores are available after settings initialization.
-  MigrateServiceAutostart(true);
+  std::string autostart_migration_error;
+  MigrateServiceAutostart(true, autostart_migration_error);
   // Upgrade an already-enabled standalone host before the GUI opens its peer.
   // Until an identity is attached the GUI can still run on its own identity,
   // e.g. before its first connection has obtained a device ID.
   if (SupportsServiceAutostart() && IsUnattendedEnabled() && !shared_identity_) {
-    if (!PrepareSharedGuiIdentity(false))
-      LOG_WARN("Could not upgrade the unattended host; boot startup stays off");
-    else if (config_center_->SetAutostart(true) != 0)
-      return -1;  // Attached to a host that could not be configured.
+    std::string error;
+    if (!SetGuiAutostart(true, error)) {
+      LOG_WARN("Could not upgrade the unattended host: {}", error);
+      // A pre-existing, armed machine identity still owns the network peer.
+      if (IsUnattendedEnabled() && SharedHostIdentity::Configured()) return -1;
+    }
   }
 #endif
 #if defined(__linux__) && !defined(__OHOS__)
@@ -1584,6 +1591,15 @@ int GuiApplication::Run(bool login_launch) {
   updater_ = std::make_unique<updater::Controller>(path_manager_->GetCachePath());
 #endif
   InitializeUi();
+#ifdef _WIN32
+  if (!autostart_migration_error.empty()) {
+    const auto& reason = localization::Literal(autostart_migration_error, localization_language_index_);
+    const auto& retry = localization::Literal("Startup settings will be retried on the next launch",
+                                              localization_language_index_);
+    ui_->main->set_autostart_warning(UiText(
+        (reason.empty() ? autostart_migration_error : reason) + " " + retry));
+  }
+#endif
   InitializeLan();
 #ifndef __OHOS__
   ui_->activation_receiver = std::move(activation_receiver);
@@ -1691,6 +1707,15 @@ void GuiApplication::InitializeModules() {
 }
 
 void GuiApplication::InitializeUi() {
+#if defined(__linux__) && !defined(__OHOS__)
+  crossdesk_set_wayland_keyboard_observer(
+      [](void* context, uint64_t surface, uint32_t seat, WaylandKeyEvent kind,
+         uint32_t value, uint64_t order) {
+        static_cast<KeyboardController*>(context)->ObserveWaylandKey(
+            surface, seat, kind, value, order);
+      },
+      &keyboard_);
+#endif
 #if defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
   // The first component fixes the backend for the lifetime of this process.
   const char* requested_slint_backend = std::getenv("SLINT_BACKEND");
@@ -1767,8 +1792,8 @@ void GuiApplication::InitializeUi() {
             return RequestWindowFullscreen(view);
         }
         return false;
-      })) {
-    LOG_WARN("Could not install the fullscreen shortcut for window keyboard input");
+      }, [this](const MSG& release) { devices_.ObserveWindowKeyRelease(release); })) {
+    LOG_WARN("Could not install the window keyboard message hook");
   }
 #endif
   const auto last_presented = config_center_->GetLastPresentedRelease();
@@ -4647,6 +4672,18 @@ void GuiApplication::SetStreamKeyboardFocus(StreamView& view, bool focused) {
   controlled_remote_id_ = id;
   focus_on_stream_window_ = true;
   start_keyboard_capturer_ = props->control_mouse_;
+#if defined(__linux__) && !defined(__OHOS__)
+  auto& window = view.window->window();
+  keyboard_.SetWaylandSurface(window.wayland_surface());
+  if (!keyboard_.UsesWaylandWindow() && IsWaylandSession()) {
+    if (!ui_->x11_focus_display) ui_->x11_focus_display = XOpenDisplay(nullptr);
+    const auto xid = ActiveX11StreamWindow(ui_->x11_focus_display, window);
+    if (xid && X11WindowTitle(ui_->x11_focus_display, xid) ==
+                   std::string(view.window->get_session_title())) {
+      devices_.SetXWaylandKeyboardWindow(xid);
+    }
+  }
+#endif
   {
     std::unique_lock lock(remote_sessions_mutex_);
     for (const auto& [_, session] : remote_sessions_)
@@ -6306,17 +6343,20 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
   config_center_->SetForceRelay(main->get_force_relay_enabled());
   main->set_force_relay_enabled(config_center_->IsForceRelay());
 #if !defined(__OHOS__)
-  bool identity_ready = true;
 #ifdef _WIN32
-  identity_ready = !enable_autostart_ || PrepareSharedGuiIdentity(false);
+  std::string autostart_error;
+  const bool autostart_saved = SetGuiAutostart(enable_autostart_, autostart_error);
+#else
+  const bool autostart_saved = config_center_->SetAutostart(enable_autostart_) == 0;
 #endif
-  if (!identity_ready || config_center_->SetAutostart(enable_autostart_) != 0) {
+  if (!autostart_saved) {
     enable_autostart_ = config_center_->IsEnableAutostart();
     main->set_autostart_enabled(enable_autostart_);
-    main->set_settings_save_error(UiText(
 #ifdef _WIN32
-        localization::Literal("无法配置无人值守服务，请检查管理员权限和安装文件。", localization_language_index_)));
+    const auto& translated = localization::Literal(autostart_error, localization_language_index_);
+    main->set_settings_save_error(UiText(translated.empty() ? autostart_error : translated));
 #else
+    main->set_settings_save_error(UiText(
         localization::Literal("保存失败，请重试", localization_language_index_)));
 #endif
     return false;
@@ -7014,9 +7054,7 @@ void GuiApplication::SendKeyInput(const std::string& text, bool pressed,
   }
 
   const int virtual_key = SlintKeyToWindowsVk(text);
-  if (virtual_key >= 0) {
-    keyboard_.SendWindowKey(virtual_key, pressed, shift);
-  }
+  keyboard_.SendWindowKey(virtual_key, pressed, shift, text == "\x13");
 }
 
 void GuiApplication::OpenFileDialog(const std::string& title,
@@ -7229,6 +7267,10 @@ void GuiApplication::ReleaseControl(bool preserve_local_ui) {
   focus_on_stream_window_ = false;
   const auto gallery_target = ui_->gallery_control_id;
   devices_.StopKeyboardCapturer();
+#if defined(__linux__) && !defined(__OHOS__)
+  keyboard_.SetWaylandSurface(nullptr);
+  devices_.SetXWaylandKeyboardWindow(0);
+#endif
   ReleasePressedInput(preserve_local_ui);
   gallery_group_control_id_.clear();
   ui_->wall->set_gallery_group_controlling(false);
@@ -7840,6 +7882,9 @@ void GuiApplication::GalleryAction(const std::string& action,
     // The gallery window FocusScope owns keyboard input. Native capture stays
     // off so local toolbar/menu events never leak into this remote session.
     start_keyboard_capturer_ = false;
+#if defined(__linux__) && !defined(__OHOS__)
+    keyboard_.SetWaylandSurface(ui_->wall->window().wayland_surface());
+#endif
     ui_->wall->set_gallery_controlling(true);
   } else if (action == "remove") {
     ReleaseControl();
