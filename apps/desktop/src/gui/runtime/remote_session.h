@@ -64,11 +64,18 @@ struct FileTransferState {
     std::string file_label;
     std::string remote_id;
     uint32_t file_id = 0;
+    std::string requested_transfer;
   };
   std::queue<QueuedFile> file_send_queue_;
   std::mutex file_queue_mutex_;
 
   enum class FileTransferStatus { Queued, Sending, Completed, Failed, Receiving, Cancelling, Cancelled };
+
+  struct BatchProgress {
+    size_t files = 0, completed = 0, failed = 0, cancelled = 0;
+    bool scanned = false, queued = false, disconnected = false, legacy = false;
+    std::string error;
+  };
 
   struct FileTransferInfo {
     std::string file_name;
@@ -81,6 +88,9 @@ struct FileTransferState {
     uint32_t rate_bps = 0;
     bool receiving = false;
     uint32_t wire_file_id = 0;
+    uint32_t parent_id = 0;
+    bool notify_locally = true;
+    std::optional<BatchProgress> batch;
   };
   std::vector<FileTransferInfo> file_transfer_list_;
   std::mutex file_transfer_list_mutex_;
@@ -128,6 +138,7 @@ struct RemoteSession {
   std::atomic<bool> closing_{false};
   // Transport callbacks request window closure; only the UI thread destroys it.
   std::atomic<bool> remote_close_pending_{false};
+  std::atomic<bool> remote_trust_rejected_{false};
   std::string audio_label_ = kAudioStream;
   std::string data_label_ = kDataStream;
   std::string mouse_label_ = kMouseStream;
