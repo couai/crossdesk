@@ -327,8 +327,8 @@ fixed keycap size limits or extra spacing around individual rows. The second
 page uses two function-key rows in portrait and one in landscape.
 The two bottom rows keep their height and position when changing pages.
 Shift and Backspace also keep the same width at the ends of the penultimate
-row; its middle keys fill the remaining width. Ctrl, Win, Alt, Space and Return
-share the last row. Only the upper rows redistribute the remaining height.
+row. Its middle keys fill the remaining width. On Windows hosts, tap Win in
+the last row to open Start, or tap Win+ and then a letter to send a chord. Only the upper rows redistribute the remaining height.
 Computer-key taps, page changes and keyboard controls use a light impact haptic
 at a fixed intensity of 1.0 alongside the existing pressed-key highlight.
 The public feedback API lets the system decide whether haptics are enabled;
@@ -567,7 +567,8 @@ height remains visible. The bounds account for letterboxing. Pinching back to
 By default, the 140 × 68 pt virtual mouse appears in the lower-right corner when the first
 remote frame arrives. Drag its top strip to aim the pointer. The buttons stay in the lower-right
 corner unless you enable **Virtual mouse buttons follow the pointer** in Mouse control. In relative mode, tapping the remote view clicks at the arrow tip.
-In absolute mode, tapping the video clicks at the touched location. The virtual
+A two-finger tap right-clicks at the current pointer in relative mode, or at the
+center of the tap in absolute mode. In absolute mode, a one-finger tap clicks at the touched location. The virtual
 left button always clicks at the arrow tip. The right button right-clicks there. With button following and automatic panning enabled, the video pans
 at the screen edges to keep the buttons within reach.
 Settings and the floating menu share the virtual mouse visibility preference.

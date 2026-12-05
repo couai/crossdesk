@@ -86,6 +86,11 @@ void PeerEventHandler::RecordIncomingConnection(const std::string& remote_id, in
   owner_.QueueIncomingHistory(history);
 }
 
+std::string PeerEventHandler::UnlockChannelBinding() const {
+  const auto session = direct_.lock();
+  return session && session->channel ? session->channel->unlock_channel_binding : std::string{};
+}
+
 bool PeerEventHandler::DataAllowed() const {
   if (!direct_bound_) return !owner_.config_center_->IsIpDirectOnly();
   auto session = direct_.lock();
@@ -404,6 +409,16 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
 
   if (props) {
     runtime->is_client_mode_ = true;
+    if (status != MiniRtcConnectionConnected) {
+      auto& state = props->unlock_;
+      std::lock_guard lock(state.mutex);
+      state.to_save.reset();
+      state.expected_nonce.clear();
+      state.offer = {};
+      state.saved.reset();
+      state.notice.clear();
+      state.step = unlock::Step::idle;
+    }
     props->connection_status_.store(status);
     if (status != MiniRtcConnectionStatus::MiniRtcConnectionConnecting && status != MiniRtcConnectionStatus::MiniRtcConnectionGathering)
       props->connection_auth_.Complete();
@@ -443,6 +458,7 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
         {
           std::lock_guard lock(props->remote_version_mutex_);
           props->remote_host_info_received_ = false;
+          props->wayland_share_ended_ = false;
           props->relative_mouse_supported_ = false;
           props->remote_app_version_.clear();
           props->remote_platform_ = HostPlatform::Unknown;
@@ -725,6 +741,7 @@ std::string GuiRuntime::BuildHostInformation(bool advertise_trust,
   action.i.supports_text_input = devices_.SupportsTextInput();
   action.i.supports_native_touch = devices_.SupportsNativeTouch();
   action.i.uses_wayland_pointer = devices_.UsesWaylandPointer();
+  action.i.wayland_share_ended = !advertise_trust && devices_.WaylandShareEnded();
   action.i.supports_relative_mouse = HostSupportsRelativeMouse();
   action.i.supports_deskhub_preview = true;
   action.i.supports_deskhub_resolution = true;
@@ -749,7 +766,22 @@ std::string GuiRuntime::BuildHostInformation(bool advertise_trust,
 }
 
 void GuiRuntime::AnnounceHostCapabilities(const std::string& id) {
-  const auto message = BuildHostInformation();
+  auto message = BuildHostInformation();
+#if defined(_WIN32) || defined(__linux__)
+  {
+    std::lock_guard lock(controller_trust_mutex_);
+    const auto it = controller_trust_.find(id);
+    if (it != controller_trust_.end() && it->second.locked_on_connect) {
+      auto info = nlohmann::json::parse(message);
+#ifdef _WIN32
+      info["windows_unlock_probe"] = true;
+#else
+      info["linux_unlock_probe"] = true;
+#endif
+      message = info.dump();
+    }
+  }
+#endif
   const int ret = SendControllerData(id, message.data(), message.size(), control_data_label_.c_str());
   if (ret != 0) LOG_WARN("Host information send failed, ret={}", ret);
 }

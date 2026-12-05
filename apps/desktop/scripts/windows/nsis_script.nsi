@@ -12,6 +12,9 @@
 !define PRODUCT_WEB_SITE "https://www.crossdesk.cn/"
 !define APP_NAME "CrossDesk"
 !define UNINSTALL_REG_KEY "CrossDesk"
+!define UNLOCK_CLSID "{FBEC31A3-7425-4EB0-9A95-C0F61B79CF3A}"
+!define UNLOCK_PROVIDER "Software\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\${UNLOCK_CLSID}"
+!define UNLOCK_COM "Software\Classes\CLSID\${UNLOCK_CLSID}"
 !define PRODUCT_SERVICE_NAME "CrossDeskService"
 
 ; Installer icon path
@@ -132,11 +135,33 @@ installApp:
     ; Require the Slint runtime so an incomplete build cannot be packaged.
     File "${APP_BUILD_DIR}\slint_cpp.dll"
     ; Bundle the remaining runtime DLLs from the release output directory
-    File /x crossdesk_privacy_window.dll /x slint_cpp.dll "${APP_BUILD_DIR}\*.dll"
+    File /x crossdesk_unlock.dll /x crossdesk_privacy_window.dll /x slint_cpp.dll "${APP_BUILD_DIR}\*.dll"
     ; Amyuni usbmmidd_v2 virtual display driver for headless hosts. xmake
     ; copies apps\desktop\resources\windows\usbmmidd_v2 into the release
     ; output directory after building crossdesk; its License.txt ships with it.
     File /r "${APP_BUILD_DIR}\usbmmidd_v2"
+
+
+    ; LogonUI loads this DLL as SYSTEM. Always use the native, protected
+    ; system directory even when the user chooses a custom application folder.
+    !if "${TARGET_ARCH}" == "x64"
+        SetRegView 64
+        ${DisableX64FSRedirection}
+    !else
+        ${IfNot} ${RunningX64}
+    !endif
+        SetOutPath "$SYSDIR"
+        File "${APP_BUILD_DIR}\crossdesk_unlock.dll"
+        WriteRegStr HKLM "${UNLOCK_COM}\InprocServer32" "" "$SYSDIR\crossdesk_unlock.dll"
+        WriteRegStr HKLM "${UNLOCK_COM}\InprocServer32" "ThreadingModel" "Apartment"
+        WriteRegStr HKLM "${UNLOCK_PROVIDER}" "" "CrossDesk"
+        SetOutPath "$INSTDIR"
+    !if "${TARGET_ARCH}" == "x64"
+        ${EnableX64FSRedirection}
+        SetRegView 32
+    !else
+        ${EndIf}
+    !endif
 
     Call RegisterInstalledService
 
@@ -204,6 +229,25 @@ uninstallApp:
     ${OrIf} $0 != 0
         MessageBox MB_ICONEXCLAMATION|MB_OK "Could not remove CrossDesk auto-start. Remove any remaining CrossDesk Autostart tasks in Task Scheduler."
     ${EndIf}
+
+    ; LogonUI loads this DLL as SYSTEM. Always use the native, protected
+    ; system directory even when the user chooses a custom application folder.
+    !if "${TARGET_ARCH}" == "x64"
+        SetRegView 64
+        ${DisableX64FSRedirection}
+    !else
+        ${IfNot} ${RunningX64}
+    !endif
+        DeleteRegKey HKLM "${UNLOCK_PROVIDER}"
+        DeleteRegKey HKLM "${UNLOCK_COM}"
+        Delete /REBOOTOK "$SYSDIR\crossdesk_unlock.dll"
+    !if "${TARGET_ARCH}" == "x64"
+        ${EnableX64FSRedirection}
+        SetRegView 32
+    !else
+        ${EndIf}
+    !endif
+
     Call un.UnregisterInstalledService
     ${If} $PurgeLocalData == ${BST_CHECKED}
         ClearErrors
@@ -381,16 +425,34 @@ Function un.RemoveUsbmmiddDriver
     ${Else}
         StrCpy $3 "$INSTDIR\usbmmidd_v2\deviceinstaller.exe"
     ${EndIf}
-    IfFileExists "$3" 0 done
     ClearErrors
     ReadRegDWORD $0 HKLM "Software\${PRODUCT_NAME}" "UsbmmiddDriverInstalled"
     ${If} ${Errors}
-    ${OrIf} $0 != 1
         Goto done
     ${EndIf}
 
-    DetailPrint "Removing the usbmmidd virtual display driver installed by CrossDesk"
+    ; 1 = installed by CrossDesk, 2 = removal attempted or pending.
+    ; A device with the same hardware ID may have been installed since the
+    ; last uninstall. A pending marker permits only a read-only query.
+    ${If} $0 == 1
+        ; Record the attempt first so interruption cannot authorize another removal.
+        ClearErrors
+        WriteRegDWORD HKLM "Software\${PRODUCT_NAME}" "UsbmmiddDriverInstalled" 2
+        ${If} ${Errors}
+            DetailPrint "Could not record pending usbmmidd removal; leaving the driver untouched"
+            Goto done
+        ${EndIf}
+    ${ElseIf} $0 != 2
+        Goto done
+    ${EndIf}
+
+    IfFileExists "$3" 0 done
     SetOutPath "$INSTDIR\usbmmidd_v2"
+    ${If} $0 == 2
+        Goto confirm_absence
+    ${EndIf}
+
+    DetailPrint "Removing the usbmmidd virtual display driver installed by CrossDesk"
     ; Unplug every virtual monitor first (the driver allows up to four).
     StrCpy $1 0
 unplug_loop:
@@ -405,14 +467,33 @@ unplug_loop:
     Pop $2
     nsExec::ExecToLog '"$3" remove usbmmidd'
     Pop $2
-    ${If} $2 != 0
-        DetailPrint "usbmmidd driver removal returned $2; remove 'USB Mobile Monitor Virtual Display' from Device Manager if it remains"
+    ${If} $2 = 1
+        DetailPrint "usbmmidd driver removal requires a restart; keeping its installation marker"
+        Goto leave_driver_dir
+    ${ElseIf} $2 != 0
+        DetailPrint "usbmmidd driver removal returned $2; keeping its installation marker. Remove 'USB Mobile Monitor Virtual Display' from Device Manager if it remains"
+        Goto leave_driver_dir
     ${EndIf}
-    SetOutPath "$TEMP"
+
+confirm_absence:
+    ; DevCon may return zero even when a per-device removal failed. Check all
+    ; devices (including non-present ones) and require the bundled tool's exact
+    ; absence message; errors, unknown or truncated output must keep ownership.
+    nsExec::ExecToStack '"$3" findall usbmmidd'
+    Pop $2
+    Pop $4
+    ${If} $2 != 0
+    ${OrIf} $4 S!= "No matching devices found.$\r$\n"
+        DetailPrint "Could not confirm usbmmidd removal (query returned $2); keeping its installation marker"
+        DetailPrint "$4"
+        Goto leave_driver_dir
+    ${EndIf}
 
     DeleteRegValue HKLM "Software\${PRODUCT_NAME}" "UsbmmiddDriverInstalled"
     DeleteRegKey /ifempty HKLM "Software\${PRODUCT_NAME}"
 
+leave_driver_dir:
+    SetOutPath "$TEMP"
 done:
     SetRegView 32
 FunctionEnd

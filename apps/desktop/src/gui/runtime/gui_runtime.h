@@ -15,6 +15,10 @@
 #include <memory>
 #include <string>
 
+#if defined(_WIN32) || defined(__linux__)
+namespace crossdesk::unlock { struct HostExchange; }
+#endif
+
 #include "desktop_automation.h"
 #include "features/clipboard/clipboard_controller.h"
 #include "features/devices/session_device_manager.h"
@@ -81,7 +85,7 @@ class GuiRuntime : protected gui_detail::GuiState {
   int SendControllerData(const std::string& id, const char* data, size_t size,
                          const char* label);
   std::shared_ptr<PeerEventHandler> ControllerEvents(const std::string& id);
-  std::vector<std::string> ConnectedControllers();
+  std::vector<std::string> ConnectedControllers(uint64_t* newest_epoch = nullptr);
   std::unique_ptr<lan::SessionManager> lan_;
   std::string lan_error_, lan_expected_key_;
   bool lan_saved_password_ = false;
@@ -179,6 +183,13 @@ class GuiRuntime : protected gui_detail::GuiState {
   bool HandleDeviceTrustMessage(const std::string& remote_id, PeerEventHandler* events,
                                const char* data, size_t size);
   void TickControllerTrust();
+  void HandleSessionUnlockMessage(const std::string& id, PeerEventHandler* events,
+                                  const nlohmann::json& message);
+  void SubmitSessionUnlock(const std::shared_ptr<RemoteSession>& session,
+                           std::shared_ptr<unlock::Secret> password, bool remember);
+#if defined(_WIN32) || defined(__linux__)
+  void TickSessionUnlock();
+#endif
   std::optional<TrustedDevices::Device> VerifiedController(const std::string& remote_id);
   bool TrustController(const std::string& remote_id, const std::string& expected_key);
   bool AddTrustedDevice(const TrustedDevices::Device& device);
@@ -194,6 +205,14 @@ class GuiRuntime : protected gui_detail::GuiState {
     std::chrono::steady_clock::time_point deadline{}, next_challenge{};
     std::optional<std::chrono::steady_clock::time_point> rejection_close_at;
     bool supports_rejection_notice = false;
+#if defined(_WIN32) || defined(__linux__)
+    std::shared_ptr<unlock::HostExchange> unlock;
+#ifdef __linux__
+    std::string locked_session;
+#endif
+    bool locked_on_connect = false;
+    bool unlock_requested = false;
+#endif
     bool pending = false, invalid = false, closing = false, capable = false;
     bool IsTrusted(const TrustedDevices* devices) const {
       return devices && !invalid && !closing && verified &&

@@ -36,6 +36,7 @@
 #include "runtime/net_traffic_stats_cache.h"
 #include "runtime/received_video_stats.h"
 #include "runtime/connection_auth_state.h"
+#include "runtime/unlock_exchange.h"
 #include "runtime/confirmed_video_frame_rate.h"
 
 namespace crossdesk {
@@ -103,6 +104,7 @@ struct FileTransferState {
 struct RemoteSession {
   std::shared_ptr<Thumbnail> history_store_;
   uint64_t history_generation_ = 0;
+  uint64_t history_password_revision_ = 0;
   // Wall membership, stream-window visibility and input ownership are separate.
   std::atomic<bool> wall_managed_{false};
   std::atomic<bool> preview_subscription_supported_{false};
@@ -182,7 +184,11 @@ struct RemoteSession {
   bool control_mouse_ = true;
   bool streaming_ = false;
   bool p2p_mode_ = true;
-  bool remember_password_ = false;
+  std::atomic<bool> remember_password_{false};
+  unlock::Viewer unlock_;
+  bool CanPromptForSessionUnlock() const {
+    return remember_password_ && stream_window_open_ && !view_only_ && !wall_managed_ && !closing_;
+  }
   char remote_password_[7] = "";
   ConnectionAuthState connection_auth_;
   // Reused across frames by the decode callback thread when a CPU NV12
@@ -218,6 +224,7 @@ struct RemoteSession {
   std::mutex remote_version_mutex_;
   MacosModifierSwap modifier_swap_;  // Protected by remote_version_mutex_.
   bool remote_host_info_received_ = false;
+  bool wayland_share_ended_ = false;
   std::atomic<bool> relative_mouse_supported_{false};
   std::string remote_app_version_;
   HostPlatform remote_platform_ = HostPlatform::Unknown;

@@ -241,8 +241,6 @@ export global UiStrings {
     in-out property <string> do-not-remind: "Do not remind again";
     in-out property <string> notification: "Notification";
     in-out property <string> service-suppressed-message: "You will not be reminded again. You can install the service later in Settings.";
-    in-out property <string> codec-auto: "H.264 / H.265 (prefer H.265)";
-    in-out property <string> codec-av1: "AV1";
     in-out property <string> self-hosted-settings: "Self-hosted server settings";
     in-out property <string> access-website: "Website: ";
     in-out property <string> release-date-label: "Release Date: ";
@@ -345,8 +343,8 @@ component ServicePromptDialog inherits DialogSurface {
         height: parent.height - 113px;
         horizontal-scrollbar-policy: always-off;
         vertical-scrollbar-policy: as-needed;
-        viewport-width: self.visible-width;
-        viewport-height: content.preferred-height;
+        content-width: self.visible-width;
+        content-height: content.preferred-height;
         content := VerticalLayout {
             // Reserve the scrollbar gutter independently of its visibility.
             x: 0px; y: 0px;
@@ -638,7 +636,7 @@ export component MainWindow inherits Window {
     callback connection-mode-changed(bool);
     changed lan-mode => {
         root.recent-tooltip-visible = false;
-        recent-scroll.viewport-x = 0px;
+        recent-scroll.content-x = 0px;
         if !root.lan-mode {
             root.lan-port-editing = false;
             if root.lan-port-dirty && root.lan-endpoint-error == "" { root.lan-apply-pending = true; }
@@ -646,7 +644,7 @@ export component MainWindow inherits Window {
     }
     private property <string> id-connection-draft;
     private property <string> ip-connection-draft;
-    private property <bool> lan-password-visible: true;
+    private property <bool> lan-password-visible: false;
     private property <bool> active-password-visible: root.lan-mode ? root.lan-password-visible : root.password-visible;
     private property <string> active-password: root.lan-mode ? root.lan-new-password : root.local-password;
     changed active-password => {
@@ -782,7 +780,7 @@ export component MainWindow inherits Window {
         } else { root.connection-cancel(); }
     }
     in-out property <string> remote-id-input: "";
-    in property <bool> password-visible: true;
+    in property <bool> password-visible: false;
     in property <bool> password-change-pending: false;
     in property <HostPresence> host-presence: unused;
     in property <bool> signal-connected: false;
@@ -805,7 +803,7 @@ export component MainWindow inherits Window {
         root.recent-tooltip-visible = false;
         root.recent-tooltip-index = -1;
         root.recent-tooltip-id = "";
-        recent-scroll.viewport-x = 0px;
+        recent-scroll.content-x = 0px;
     }
     out property <length> recent-preview-width: max(1px, (recent-scroll.width - 24px) / 3);
     out property <length> recent-preview-height: 80px;
@@ -814,11 +812,12 @@ export component MainWindow inherits Window {
     callback recent-group-selected(int);
     public function reset-history-view() {
         recent-group-filter.close-menu();
-        recent-scroll.viewport-x = 0px;
+        recent-scroll.content-x = 0px;
         root.recent-tooltip-visible = false;
         root.recent-tooltip-id = "";
         root.recent-tooltip-index = -1;
         root.alias-open = false;
+        root.password-device-id = "";
         root.rename-group-open = false;
         root.delete-open = false;
         root.disconnect-open = false;
@@ -835,7 +834,7 @@ export component MainWindow inherits Window {
     }
     changed recent-group-index => {
         root.recent-tooltip-visible = false;
-        recent-scroll.viewport-x = 0px;
+        recent-scroll.content-x = 0px;
     }
     in property <[AnnouncementItem]> announcements;
     in property <int> announcement-unread;
@@ -1088,7 +1087,7 @@ export component MainWindow inherits Window {
         && !root.self-host-settings-open && !root.about-open && !root.feedback-open
         && !root.update-dialog-visible && !root.messages-open
         && !root.confirm-registration && !root.update-confirm-open
-        && !root.reset-password-open && !root.alias-open
+        && !root.reset-password-open && !root.alias-open && root.password-device-id == ""
         && !root.rename-group-open && !root.delete-open
         && !root.disconnect-open
         && !root.device-group-open && !root.connection-dialog-open && !root.lan-open
@@ -1116,6 +1115,21 @@ export component MainWindow inherits Window {
     in-out property <bool> reset-password-invalid: false;
     in-out property <string> new-password-input: "";
     in-out property <bool> alias-open: false;
+    private property <string> password-device-id;
+    private property <string> password-device-name;
+    private property <bool> edit-lock-password;
+    private property <string> edited-password;
+    private property <string> edit-password-error;
+    callback save-recent-password(string, bool, string) -> string;
+    changed password-device-id => {
+        root.edited-password = "";
+        root.edit-password-error = "";
+    }
+    function save-edited-password() {
+        if root.password-device-id == "" || root.edited-password == "" { return; }
+        root.edit-password-error = root.save-recent-password(root.password-device-id, root.edit-lock-password, root.edited-password);
+        if root.edit-password-error == "" { root.password-device-id = ""; }
+    }
     private property <string> alias-remote-id: "";
     in-out property <string> alias-input: "";
     in-out property <bool> rename-group-open: false;
@@ -1951,9 +1965,9 @@ export component MainWindow inherits Window {
                 && root.recent-tooltip-index < root.recent-connections.length
                 && root.recent-connections[root.recent-tooltip-index].remote-id == root.recent-tooltip-id
                 && self.mouse-x >= max(recent-list.x + recent-scroll.x,
-                    recent-list.x + recent-scroll.x + recent-scroll.viewport-x + root.recent-tooltip-card-x)
+                    recent-list.x + recent-scroll.x + recent-scroll.content-x + root.recent-tooltip-card-x)
                 && self.mouse-x < min(recent-list.x + recent-scroll.x + recent-scroll.width,
-                    recent-list.x + recent-scroll.x + recent-scroll.viewport-x + root.recent-tooltip-card-x + root.recent-preview-width)
+                    recent-list.x + recent-scroll.x + recent-scroll.content-x + root.recent-tooltip-card-x + root.recent-preview-width)
                 && self.mouse-y >= recent-list.y + recent-scroll.y
                 && self.mouse-y < recent-list.y + recent-scroll.y + root.recent-preview-height;
             changed preview-hovered => {
@@ -2060,7 +2074,7 @@ export component MainWindow inherits Window {
                             }
                         }
                         private property <length> content-width: self.width;
-                        private property <length> scroll-offset: recent-scroll.viewport-x;
+                        private property <length> scroll-offset: recent-scroll.content-x;
                         private property <string> device-id: connection.remote-id;
                         private property <int> group-index: root.recent-group-index;
                         private property <bool> incoming-view: root.recent-incoming;
@@ -2191,10 +2205,10 @@ export component MainWindow inherits Window {
                                     root.recent-tooltip-card-x = connection-card.x;
                                     root.recent-tooltip-id = connection.remote-id;
                                     root.recent-tooltip-pointer-x = recent-panel.x + recent-list.x
-                                        + recent-scroll.x + recent-scroll.viewport-x
+                                        + recent-scroll.x + recent-scroll.content-x
                                         + connection-card.x + card-touch.x + self.x + self.mouse-x;
                                     root.recent-tooltip-pointer-y = recent-panel.y + recent-list.y
-                                        + recent-scroll.y + recent-scroll.viewport-y
+                                        + recent-scroll.y + recent-scroll.content-y
                                         + connection-card.y + card-touch.y + self.y + self.mouse-y;
                                     root.recent-tooltip-visible = true;
                                 }
@@ -2217,7 +2231,7 @@ export component MainWindow inherits Window {
                                 compact-menu: true;
                                 enabled: !root.gallery-mode;
                                 text: GalleryStrings.texts[94];
-                                menu-width: root.compact-language ? 116px : 156px;
+                                menu-width: connection.incoming ? (root.compact-language ? 116px : 156px) : (root.compact-language ? 142px : 250px);
                                 private property <[GalleryMenuItem]> incoming-actions: [
                                     {label: GalleryStrings.texts[35], enabled: true},
                                     {label: GalleryStrings.texts[95], enabled: true},
@@ -2225,13 +2239,17 @@ export component MainWindow inherits Window {
                                 private property <[GalleryMenuItem]> outgoing-actions: [
                                     {label: GalleryStrings.texts[35], enabled: true},
                                     {label: GalleryStrings.texts[30], enabled: !connection.lan},
+                                    {label: GalleryStrings.texts[251], enabled: true},
+                                    {label: GalleryStrings.texts[252],
+                                     enabled: connection.platform == "windows" || connection.platform == "linux" || connection.platform == "unknown",
+                                     disabled-reason: connection.platform == "macos" ? GalleryStrings.texts[255] : GalleryStrings.texts[256]},
                                     {label: GalleryStrings.texts[95], enabled: true},
                                 ];
                                 items: connection.incoming ? self.incoming-actions : self.outgoing-actions;
                                 item-icons: [FontAwesomeIcons.pen,
                                     connection.incoming ? FontAwesomeIcons.trash-can : FontAwesomeIcons.tags,
-                                    FontAwesomeIcons.trash-can];
-                                destructive-index: connection.incoming ? 1 : 2;
+                                    FontAwesomeIcons.key, FontAwesomeIcons.lock, FontAwesomeIcons.trash-can];
+                                destructive-index: connection.incoming ? 1 : 4;
                                 opened => { root.recent-tooltip-visible = false; root.copy-feedback = CopyFeedback.idle; }
                                 selected(action) => {
                                     root.copy-feedback = CopyFeedback.idle;
@@ -2243,6 +2261,10 @@ export component MainWindow inherits Window {
                                         root.delete-remote-id = connection.remote-id;
                                         root.delete-from-gallery = false;
                                         root.delete-open = true;
+                                    } else if (action == 2 || action == 3) && !connection.incoming {
+                                        root.edit-lock-password = action == 3;
+                                        root.password-device-name = connection.display-name;
+                                        root.password-device-id = connection.remote-id;
                                     } else if action == 1 && !connection.incoming {
                                         root.open-device-groups(connection.remote-id, connection.display-name, connection.endpoint);
                                     }
@@ -2888,6 +2910,42 @@ export component MainWindow inherits Window {
     }
 
     // Rename group modal.
+    if root.password-device-id != "": FocusScope {
+        width: parent.width; height: parent.height; z: 42;
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.password-device-id = ""; return accept; }
+            return reject;
+        }
+        Rectangle { background: #00000042; TouchArea {} }
+        DialogSurface {
+            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+            width: min(380px, parent.width - 40px); height: password-form.preferred-height;
+            password-form := VerticalLayout {
+                padding: 20px; spacing: 12px;
+                DialogPromptText { prompt: root.edit-lock-password ? GalleryStrings.texts[252] : GalleryStrings.texts[251]; }
+                Text { text: root.password-device-name; overflow: elide; color: WorkbenchStyle.text; font-weight: 600; }
+                Text { text: root.edit-lock-password ? GalleryStrings.texts[254] : GalleryStrings.texts[253];
+                    wrap: word-wrap; color: WorkbenchStyle.muted; font-size: 12px; }
+                password-editor := RoundedLineEdit {
+                    input-type: InputType.password; text <=> root.edited-password;
+                    placeholder-text: GalleryStrings.texts[193];
+                    normal-outline-color: root.edit-password-error != "" ? UiSurface.error : UiSurface.edge;
+                    edited => { root.edit-password-error = ""; }
+                    accepted => { root.save-edited-password(); }
+                }
+                if root.edit-password-error != "": Text {
+                    text: root.edit-password-error; wrap: word-wrap; color: UiSurface.error; font-size: 12px;
+                }
+                HorizontalLayout { spacing: 8px; alignment: end;
+                    SecondaryButton { text: UiStrings.cancel; clicked => { root.password-device-id = ""; } }
+                    PrimaryButton { text: UiStrings.save; enabled: root.edited-password != "";
+                        clicked => { root.save-edited-password(); } }
+                }
+            }
+        }
+        Timer { interval: 1ms; running: true; triggered => { self.running = false; password-editor.focus(); } }
+    }
+
     if root.rename-group-open: Rectangle {
         background: #00000042;
         z: 42;
@@ -3274,13 +3332,13 @@ export component MainWindow inherits Window {
             TouchArea { clicked => { focus-sink.focus(); } }
             permission-scroll := ScrollView {
                 width: parent.width; height: parent.height;
-                viewport-width: self.visible-width;
-                viewport-height: permission-content.preferred-height;
+                content-width: self.visible-width;
+                content-height: permission-content.preferred-height;
                 horizontal-scrollbar-policy: always-off;
                 vertical-scrollbar-policy: as-needed;
                 Rectangle {
-                    width: permission-scroll.viewport-width;
-                    height: permission-scroll.viewport-height;
+                    width: permission-scroll.content-width;
+                    height: permission-scroll.content-height;
                     permission-content := VerticalLayout {
                         padding: 20px; spacing: 14px;
                         Text {
@@ -3445,17 +3503,17 @@ export component MainWindow inherits Window {
                 width: parent.width - 2 * settings-dialog.content-inset
                     + settings-dialog.scrollbar-gutter;
                 height: max(0px, parent.height - 174px - settings-dialog.error-space);
-                viewport-width: self.visible-width;
-                viewport-height: settings-content.preferred-height;
-                viewport-y <=> root.settings-scroll-y;
+                content-width: self.visible-width;
+                content-height: settings-content.preferred-height;
+                content-y <=> root.settings-scroll-y;
                 horizontal-scrollbar-policy: always-off;
                 vertical-scrollbar-policy: as-needed;
                 // Fluent's scrollbar expands over the viewport on hover.
                 // Keep its full 14px track plus an 8px gap outside the groups.
                 Rectangle {
                     x: 0px; y: 0px;
-                    width: settings-scroll.viewport-width;
-                    height: settings-scroll.viewport-height;
+                    width: settings-scroll.content-width;
+                    height: settings-scroll.content-height;
                     settings-content := VerticalLayout {
                         padding: 0px;
                         padding-right: settings-dialog.scrollbar-gutter; padding-bottom: 4px;
@@ -3490,9 +3548,9 @@ export component MainWindow inherits Window {
                                 label: UiStrings.codec; enabled: !root.settings-session-active;
                                 label-reserve: codec-select.width + 28px;
                                 codec-select := SettingsSelect {
-                                    x: parent.width - self.width - 12px; y: 4px; width: 228px;
+                                    x: parent.width - self.width - 12px; y: 4px; width: 104px;
                                     enabled: !root.settings-session-active;
-                                    model: [UiStrings.codec-auto, UiStrings.codec-av1];
+                                    model: ["H.264", "H.265", "AV1"];
                                     current-index <=> root.codec-index;
                                 }
                             }
@@ -3746,9 +3804,9 @@ export component MainWindow inherits Window {
             }
             ScrollView {
                 x: 24px; y: 58px; width: parent.width - 48px; height: parent.height - 120px;
-                viewport-width: self.visible-width;
+                content-width: self.visible-width;
                 horizontal-scrollbar-policy: always-off;
-                viewport-height: guide-content.preferred-height;
+                content-height: guide-content.preferred-height;
                 guide-content := VerticalLayout {
                     width: parent.width; padding: 0px; spacing: 12px;
                     Text { text: root.autostart-status-text; color: WorkbenchStyle.accent; font-size: 13px; wrap: word-wrap; }
@@ -3854,12 +3912,12 @@ export component MainWindow inherits Window {
                     notes-scroll := ScrollView {
                         x: 12px; y: 10px;
                         width: parent.width - 24px; height: parent.height - 20px;
-                        viewport-width: self.visible-width;
-                        viewport-height: highlights.preferred-height;
+                        content-width: self.visible-width;
+                        content-height: highlights.preferred-height;
                         horizontal-scrollbar-policy: always-off;
                         vertical-scrollbar-policy: as-needed;
                         highlights := VerticalLayout {
-                            width: notes-scroll.viewport-width; height: self.preferred-height;
+                            width: notes-scroll.content-width; height: self.preferred-height;
                             padding-right: 4px; spacing: 7px;
                             for note in root.installed-release-notes: Rectangle {
                                 height: note-text.preferred-height;
@@ -3869,7 +3927,7 @@ export component MainWindow inherits Window {
                                     accessible-role: none;
                                 }
                                 note-text := Text {
-                                    x: 16px; width: notes-scroll.viewport-width - self.x - 4px;
+                                    x: 16px; width: notes-scroll.content-width - self.x - 4px;
                                     height: self.preferred-height;
                                     text: note; font-size: 13px; wrap: word-wrap;
                                     font-family: "CrossDesk Message Spacing";
@@ -3941,10 +3999,10 @@ export component MainWindow inherits Window {
                 x: 24px; y: parent.content-top;
                 width: parent.width - 48px + 22px;
                 height: about-footer.y - self.y - 16px;
-                viewport-width: self.visible-width;
-                viewport-height: about-content.preferred-height;
+                content-width: self.visible-width;
+                content-height: about-content.preferred-height;
                 // Keep the position when navigation recreates the overview.
-                viewport-y <=> root.about-scroll-y;
+                content-y <=> root.about-scroll-y;
                 horizontal-scrollbar-policy: always-off;
                 vertical-scrollbar-policy: as-needed;
                 about-content := VerticalLayout {
@@ -4162,12 +4220,12 @@ export component MainWindow inherits Window {
                             y: 12px;
                             width: parent.width - 24px;
                             height: parent.height - 24px;
-                            viewport-width: self.width - 12px;
-                            viewport-height: update-notes-content.preferred-height;
+                            content-width: self.width - 12px;
+                            content-height: update-notes-content.preferred-height;
                             horizontal-scrollbar-policy: always-off;
                             vertical-scrollbar-policy: as-needed;
                             update-notes-content := VerticalLayout {
-                                width: update-notes-scroll.viewport-width;
+                                width: update-notes-scroll.content-width;
                                 alignment: start;
                                 spacing: 8px;
                                 padding-bottom: 6px;
@@ -4177,7 +4235,7 @@ export component MainWindow inherits Window {
                                         y: block.section-gap ? 6px : 0px;
                                         // Measure wrapped paragraphs at the viewport
                                         // width before stacking the following block.
-                                        width: update-notes-scroll.viewport-width;
+                                        width: update-notes-scroll.content-width;
                                         height: self.preferred-height;
                                         text: block.content;
                                         default-color: WorkbenchStyle.text;
