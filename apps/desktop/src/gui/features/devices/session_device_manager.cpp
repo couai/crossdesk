@@ -870,6 +870,8 @@ void SessionDeviceManager::UpdateInteractions(bool window_shortcut_in_progress) 
   }
 #endif
 
+  UpdateDisplayCaptures(controllers);
+
   const bool want_mouse = owner_.start_mouse_controller_ && !WaylandShareEnded();
   if (want_mouse && !owner_.mouse_controller_is_started_) {
     if (StartMouseController() == 0) {
@@ -1011,7 +1013,7 @@ InputOutcome SessionDeviceManager::ApplyTouch(const std::string& id,
     return !touch_.OwnedBy(id) || touch_.Cancel(mouse_controller_)
                ? InputOutcome::applied : InputOutcome::failed;
   if (!mouse_controller_ || !native_touch_available_ ||
-      display != action.touch_display) return InputOutcome::ignored;
+      (action.contacts.front().pen && !SupportsNativePen()) || display != action.touch_display) return InputOutcome::ignored;
   const auto displays = display_info_list();
   if (display < 0 || size_t(display) >= displays.size() ||
       displays[display].width <= 0 || displays[display].height <= 0) return InputOutcome::ignored;
@@ -1071,6 +1073,9 @@ std::vector<HostDisplay> SessionDeviceManager::host_display_list() const {
 }
 
 void SessionDeviceManager::DestroyDevices() {
+  for (auto& [_, capture] : display_captures_)
+    if (capture.capturer) capture.capturer->Destroy();
+  display_captures_.clear();
   wayland_share_ended_ = false;
   capture_stop_pending_ = false;
   owner_.screen_capturer_is_started_ = false;

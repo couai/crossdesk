@@ -11,7 +11,9 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -107,12 +109,21 @@ public:
   bool SendTextCommand(const std::string& text);
   bool SendKeyboardCommand(int key_code, bool is_down, uint32_t scan_code,
                            bool extended);
+  bool SupportsNativePen() const {
+#ifdef _WIN32
+    // Both devices use the same synthetic pointer API and desktop permission.
+    return SupportsNativeTouch();
+#else
+    return false;
+#endif
+  }
   bool SupportsNativeTouch() const { return native_touch_available_; }
   bool WaylandShareEnded() const { return wayland_share_ended_.load(); }
   bool UsesWaylandPointer() const { return uses_wayland_pointer_; }
   InputOutcome ApplyTouch(const std::string& id, const RemoteAction& action, int display);
   bool ReleaseTouch(const std::string& id);
   bool SendMouseCommand(const RemoteAction &action, int selected_display);
+  bool SupportsDisplayWindows() const;
   int SwitchDisplay(int display_id);
   InputOutcome ResetToInitialDisplay();
 
@@ -135,6 +146,14 @@ private:
   bool ShouldCaptureCursor() const;
   bool SyncDisplayInfo();
   void RefreshIdleDisplays();
+  void UpdateDisplayCaptures(const std::vector<std::string>& controllers);
+  std::unique_ptr<ScreenCapturer> StartDisplayWindowCapture(int slot, const DisplayInfo& display);
+  struct DisplayCapture {
+    std::unique_ptr<ScreenCapturer> capturer;
+    std::optional<DisplayInfo> target;
+    std::chrono::steady_clock::time_point retry_at{};
+  };
+  std::unordered_map<int, DisplayCapture> display_captures_;
   void SetDisplayInfoList(std::vector<DisplayInfo> displays);
   void ResetCaptureMetrics();
   uint64_t RecordCaptureCadence(std::chrono::steady_clock::time_point now,

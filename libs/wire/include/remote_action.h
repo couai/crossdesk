@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -41,6 +42,7 @@ enum ControlType {
   microphone_request = 18,
   microphone_status = 19,
   cursor_image = 20,
+  display_windows = 21,
 };
 
 enum class MicrophoneState { off, ready, busy, unavailable };
@@ -70,10 +72,17 @@ inline constexpr float kMaxRelativeMouseDelta = 10000.0f;
 // stationary is used only in reconstructed host frames.
 enum class TouchPhase { down, move, up, cancel, stationary };
 inline constexpr int kMaxTouchContacts = 10;
+enum PenFlags { pen_barrel = 1, pen_eraser = 2 };
+struct PenSample {
+  float pressure;  // Normalized to [0, 1].
+  int tilt_x, tilt_y;  // Degrees from perpendicular, in display coordinates.
+  int flags;
+};
 struct TouchContact {
   int id;
   TouchPhase phase;
   float x, y;  // Normalized within the selected display.
+  std::optional<PenSample> pen{};
 };
 
 struct Mouse {
@@ -189,7 +198,10 @@ struct HostInfo {
   bool supports_video_codec_status;
   bool supports_text_input;
   bool supports_relative_mouse;
+  bool supports_display_windows;
+  bool display_windows_reported;  // The host explicitly advertised support or lack of it.
   bool supports_native_touch;
+  bool supports_native_pen;
   bool uses_wayland_pointer;  // True only when the active mouse controller uses the Wayland portal.
   bool supports_deskhub_preview;
   bool supports_deskhub_resolution;
@@ -279,6 +291,7 @@ struct RemoteAction {
   // Committed UTF-8 text. Kept outside the POD union for automatic ownership.
   std::string text;
   CursorImage cursor_bitmap;
+  std::vector<int> window_displays;
   // Changed contacts in one sampling frame. An empty frame cancels the gesture.
   std::vector<TouchContact> contacts;
   int touch_display = 0;
