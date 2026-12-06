@@ -64,6 +64,8 @@ export struct MobileRemoteView {
   private savedPointer?: TouchPoint;
   private handleOffset: TouchPoint = { x: 0, y: 0 };
   @State private physicalCursor: boolean = false;
+  private lastPhysicalX: number = -1;
+  private lastPhysicalY: number = -1;
   @State private leftHeld: boolean = false;
   @State private rightHeld: boolean = false;
   @State private wheelHeld: boolean = false;
@@ -142,6 +144,7 @@ export struct MobileRemoteView {
     if (game !== this.gameActive || native !== this.nativeTouch ||
         (this.penId >= 0 && this.nativePenStroke !== this.state.supportsNativePen)) {
       this.release(); this.physicalCursor = false;
+      if (native && !this.nativeTouch) this.viewport.constrain();
       this.gameActive = game; this.nativeTouch = native;
     }
     if (!this.state.ready || this.state.modal) this.stopDeleteRepeat();
@@ -186,15 +189,17 @@ export struct MobileRemoteView {
     const maxX = Math.max(0, this.viewWidth - mouseBarWidth - 8);
     const height = mousePointerLift + mouseBarHeight;
     const maxY = Math.max(0, this.viewHeight - height - 8);
-    const target = this.mouse.virtualPointer ?? this.savedPointer ??
+    const preferred = this.mouse.virtualPointer ?? this.savedPointer ??
       { x: this.viewport.x(maxX - 8), y: this.viewport.y(maxY - 16) };
+    const keepVisible = this.nativeTouch || this.physicalCursor;
+    const target = keepVisible ? this.viewport.visiblePointer(preferred) : preferred;
     this.mouse.virtualPointer = target;
     const follows = this.state.mouseBarFollowsPointer;
-    this.viewport.fitMouseBar(target.x, target.y, follows ? maxX : this.viewWidth - 1,
+    const fixed = keepVisible || this.viewport.fixedPicture;
+    if (!fixed) this.viewport.fitMouseBar(target.x, target.y, follows ? maxX : this.viewWidth - 1,
       follows ? maxY : this.viewHeight - 1);
     const tipX = this.viewport.left() + target.x * this.viewport.width();
     const projectedY = this.viewport.topBeforeKeyboardLift() + target.y * this.viewport.height();
-    const fixed = this.viewport.fixedPicture;
     const x = follows ? clamp(tipX, 0, maxX) : maxX;
     const topPadding = follows && !fixed ? mousePointerLift : 0;
     const maxBarY = Math.max(topPadding, this.viewHeight - mouseBarHeight - 8);
@@ -272,16 +277,19 @@ export struct MobileRemoteView {
     this.touches.touchEvent(event, kind, this.state.viewOnly, fingerTimeMs);
     this.applyViewport();
   }
+  private movePhysicalPointer(x: number, y: number, moving: boolean): void {
+    const changed = !this.physicalCursor || x !== this.lastPhysicalX || y !== this.lastPhysicalY;
+    this.lastPhysicalX = x;
+    this.lastPhysicalY = y;
+    this.physicalCursor = true;
+    if (moving && changed && this.viewport.panForAbsolutePointer(x, y)) this.applyViewport();
+    this.mouse.move(this.viewport.x(x), this.viewport.y(y));
+  }
   private physicalMouse(event: MouseEvent): void {
     if (event.sourceTool === SourceTool.Pen || this.penId >= 0) return;
     this.touches.forgetTap();
     if (!this.viewport.contains(event.x, event.y) && event.action !== MouseAction.Release) return;
-    this.physicalCursor = true;
-    if (event.action === MouseAction.Move && this.keyboard) {
-      this.viewport.panForAbsolutePointer(event.x, event.y);
-      this.applyViewport();
-    }
-    this.mouse.move(this.viewport.x(event.x), this.viewport.y(event.y));
+    this.movePhysicalPointer(event.x, event.y, event.action === MouseAction.Move);
     const button = event.button === MouseButton.Left ? 0 : event.button === MouseButton.Right ? 1 : event.button === MouseButton.Middle ? 2 : -1;
     if (button >= 0 && (event.action === MouseAction.Press || event.action === MouseAction.Release))
       this.mouse.physicalButton(button, event.action === MouseAction.Press);
@@ -399,18 +407,18 @@ export struct MobileRemoteView {
     if (this.state.viewOnly) return [13, 3, 14, 4, 5, 7];
     return [13, 11, 0, 12, 1, 2, 3, 14, 4, 5, 6, 7, 8, 9, 10].filter((index: number) =>
       (index !== 12 || this.state.supportsNativeTouch && !this.gameActive) &&
-      (!this.nativeTouch || (index !== 1 && index !== 2)) && (index !== 11 || this.state.ready) && (!this.gameActive || index > 2) && (index !== 8 || this.state.platform === 'windows') && (index !== 10 || this.state.privacyVisible));
+      (!this.nativeTouch || index !== 1) && (index !== 11 || this.state.ready) && (!this.gameActive || index > 2) && (index !== 8 || this.state.platform === 'windows') && (index !== 10 || this.state.privacyVisible));
   }
   private icons(): string[] { return ['keyboard', 'mouse', 'mouse', 'display', 'sliders', this.state.muted ? 'muted' : 'audio', 'folder', 'chart', 'lock', 'clipboard', this.state.privacyEnabled ? 'eye_off' : 'eye', 'gamepad', 'mouse', 'monitor_eye', 'rotate']; }
   private columns(): number { return this.viewHeight < 400 && this.viewWidth >= 400 ? 4 : 3; }
   private menuWidth(): number { return Math.max(1, Math.min(this.viewWidth - 16, this.columns() === 4 ? 380 : Math.max(280, Math.min(340, this.viewWidth - 160)))); }
   private menuX(): number { return clamp(this.orbDockedLeft ? this.orbX() + orbSize + 12 : this.orbX() - this.menuWidth() - 12, 8, this.viewWidth - this.menuWidth() - 8); }
   private showMouseBar(): boolean {
-    return !this.state.viewOnly && !this.gameActive && !this.nativeTouch && this.state.virtualMouseVisible && this.state.hasFrame;
+    return !this.state.viewOnly && !this.gameActive && this.state.virtualMouseVisible && this.state.hasFrame;
   }
   private moveMouseBar(dx: number, dy: number): void {
     this.physicalCursor = false;
-    this.mouse.moveVirtualPointer(dx, dy, this.viewport);
+    this.mouse.moveVirtualPointer(dx, dy, this.viewport, this.nativeTouch);
     this.applyViewport();
   }
   private dragMouseBar(event: GestureEvent): void {
@@ -809,8 +817,7 @@ export struct MobileRemoteView {
         .onHoverMove((event: HoverEvent) => {
           if (this.gameActive || this.state.viewOnly || !this.state.ready || !this.state.hasFrame || this.state.modal ||
               this.penId >= 0 || event.x === undefined || event.y === undefined || !this.viewport.contains(event.x, event.y)) return;
-          this.physicalCursor = true;
-          this.mouse.move(this.viewport.x(event.x), this.viewport.y(event.y));
+          this.movePhysicalPointer(event.x, event.y, event.sourceTool !== SourceTool.Pen);
         })
         .onAxisEvent((event: AxisEvent) => {
           this.touches.forgetTap();

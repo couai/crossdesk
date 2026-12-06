@@ -13,8 +13,10 @@ final class RemoteViewport {
     private float pointerInset;
     private float scale = 1, offsetX, offsetY;
 
-    void fit(int width, int height, int videoWidth, int videoHeight) {
-        if (width <= 0 || height <= 0 || videoWidth <= 0 || videoHeight <= 0) return;
+    boolean fit(int width, int height, int videoWidth, int videoHeight) {
+        if (width <= 0 || height <= 0 || videoWidth <= 0 || videoHeight <= 0) return false;
+        boolean resized = containerWidth > 0 && !isFittedTo(width, height);
+        if (resized) clearMouseBarAdjustment();
         containerWidth = width;
         containerHeight = height;
         double fitScale = Math.min((double) width / videoWidth, (double) height / videoHeight);
@@ -24,6 +26,11 @@ final class RemoteViewport {
         baseLeft = (width - baseWidth) / 2;
         baseTop = (height - baseHeight) / 2;
         constrainOffset();
+        return resized;
+    }
+
+    boolean isFittedTo(int width, int height) {
+        return baseWidth > 0 && containerWidth == width && containerHeight == height;
     }
 
     int baseWidth() { return baseWidth; }
@@ -64,6 +71,15 @@ final class RemoteViewport {
 
     float normalizedX(float x) { return clamp((x - left()) / Math.max(1, width()), 0, 1); }
     float normalizedY(float y) { return clamp((y - top()) / Math.max(1, height()), 0, 1); }
+
+    // Move the hot spot into the new bounds while keeping the refitted desktop in place.
+    float clampMouseBarX(float x, float maxX) {
+        return normalizedX(clamp(left() + x * width(), 0, maxX));
+    }
+
+    float clampMouseBarY(float y, float maxY) {
+        return normalizedY(clamp(top() + y * height(), 0, maxY));
+    }
 
     // Translate the desktop just enough to keep the hot spot and its attached keys reachable.
     void fitMouseBar(float x, float y, float maxX, float maxY) {
@@ -144,13 +160,18 @@ final class RemoteViewport {
 
     boolean panForAbsolutePointer(float x, float y, float inset) {
         int visibleHeight = containerHeight - keyboardInset;
-        if (fixedPicture || keyboardInset <= 0 || y < 0 || y >= visibleHeight || !contains(x, y)) return false;
+        boolean zoomed = isZoomed();
+        if (fixedPicture || (!zoomed && keyboardInset <= 0) || x < 0 || x >= containerWidth
+                || y < 0 || y >= visibleHeight || !contains(x, y)) return false;
         // Reveal hidden content before mapping this surface position to the remote desktop.
-        float pan = clamp(followPointer(y, visibleHeight, inset),
-            Math.min(0, visibleHeight - top() - height()), Math.max(0, -top()));
-        if (pan == 0) return false;
+        float panX = zoomed ? clamp(followPointer(x, containerWidth, inset),
+                Math.min(0, containerWidth - left() - width()), Math.max(0, -left())) : 0;
+        float panY = clamp(followPointer(y, visibleHeight, inset),
+                Math.min(0, visibleHeight - top() - height()), Math.max(0, -top()));
+        if (panX == 0 && panY == 0) return false;
         edgePanned = true;
-        panBy(0, pan);
+        pointerInset = inset;
+        panBy(panX, panY);
         return true;
     }
 

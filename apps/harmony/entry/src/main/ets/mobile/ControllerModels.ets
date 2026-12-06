@@ -56,6 +56,11 @@ export class RemoteViewport {
   contains(x: number, y: number): boolean { return x >= this.left() && x < this.left() + this.width() && y >= this.top() && y < this.top() + this.height(); }
   x(value: number): number { return clamp((value - this.left()) / this.width(), 0, 1); }
   y(value: number): number { return clamp((value - this.top()) / this.height(), 0, 1); }
+  visiblePointer(point: TouchPoint): TouchPoint {
+    const px = clamp(this.left() + point.x * this.width(), 0, this.containerWidth - 1);
+    const py = clamp(this.top() + point.y * this.height(), 0, this.containerHeight - 1);
+    return { x: this.x(px), y: this.y(py) };
+  }
   fitMouseBar(x: number, y: number, maxX: number, maxY: number): void {
     if (this.fixedPicture) return;
     const px = this.left() + x * this.width(), py = this.topBeforeKeyboardLift() + y * this.height();
@@ -128,12 +133,18 @@ export class RemoteViewport {
     this.followingPointer = zoomed;
     this.pan(dx, dy);
   }
-  panForAbsolutePointer(x: number, y: number): void {
-    if (this.fixedPicture || !this.keyboard || !this.contains(x, y)) return;
+  panForAbsolutePointer(x: number, y: number): boolean {
+    const zoomed = this.scale > 1.001;
+    if (this.fixedPicture || (!zoomed && !this.keyboard) || !this.contains(x, y)) return false;
     const height = this.visibleHeight(x, y);
-    if (y < 0 || y >= height || height === this.containerHeight) return;
+    if (x < 0 || x >= this.containerWidth || y < 0 || y >= height || (!zoomed && height === this.containerHeight)) return false;
+    const dx = zoomed ? clamp(this.pointerPan(x, this.containerWidth),
+      Math.min(0, this.containerWidth - this.left() - this.width()), Math.max(0, -this.left())) : 0;
     const dy = clamp(this.pointerPan(y, height), Math.min(0, height - this.top() - this.height()), Math.max(0, -this.top()));
-    if (dy !== 0) this.pan(0, dy);
+    if (dx === 0 && dy === 0) return false;
+    this.followingPointer = zoomed;
+    this.pan(dx, dy);
+    return true;
   }
   private pointerPan(position: number, length: number): number {
     const margin = Math.min(RemoteViewport.POINTER_INSET, length / 2);
@@ -207,10 +218,11 @@ export class MouseInput {
   aimVirtualPointer(): void {
     if (this.virtualPointer) this.move(this.virtualPointer.x, this.virtualPointer.y);
   }
-  moveVirtualPointer(dx: number, dy: number, viewport: RemoteViewport): void {
+  moveVirtualPointer(dx: number, dy: number, viewport: RemoteViewport, visibleOnly: boolean = false): void {
     if (!this.virtualPointer) return;
-    this.virtualPointer = { x: clamp(this.virtualPointer.x + dx / viewport.width(), 0, 1),
+    const target: TouchPoint = { x: clamp(this.virtualPointer.x + dx / viewport.width(), 0, 1),
       y: clamp(this.virtualPointer.y + dy / viewport.height(), 0, 1) };
+    this.virtualPointer = visibleOnly ? viewport.visiblePointer(target) : target;
     this.aimVirtualPointer();
   }
   drag(dx: number, dy: number, width: number, height: number): void {
