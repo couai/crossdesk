@@ -26,6 +26,7 @@ final class NativeSession implements AutoCloseable {
         void connected();
         void ended(String reason);
         void data(JSONObject message);
+        default void cursorChanged(int shape, RemoteCursorBitmap bitmap) { }
         void videoSize(int width, int height);
         void clipboard(String text);
         void statistics(RemoteNetworkStatistics.Snapshot value);
@@ -48,6 +49,8 @@ final class NativeSession implements AutoCloseable {
     private volatile Listener listener;
     private final SecretStore secrets;
     private final RemoteResolutionStore resolutionStore;
+    static final String PROXY_PREFERENCE = "signalingProxy";
+    final String signalingProxy;
     private final String host, scope;
     private final boolean direct;
     private final String remote;
@@ -57,8 +60,13 @@ final class NativeSession implements AutoCloseable {
     private final int port;
     private long handle;
     private boolean remoteUnresponsive;
-    void verifySignaling() {
-        execute(() -> { if (!closed && handle != 0) nVerifySignaling(handle); });
+    // Main-thread state follows the retained peer across Activity recreation.
+    private boolean signalingResumePending;
+    void markBackgrounded() { signalingResumePending = true; }
+    void verifySignaling(boolean canResume) {
+        boolean afterBackground = signalingResumePending && canResume;
+        if (afterBackground) signalingResumePending = false;
+        execute(() -> { if (handle != 0) nVerifySignaling(handle, afterBackground); });
     }
     private boolean signalReady, joining, started;
     private volatile boolean connected, supportsTextInput, supportsRelativeMouse, supportsNativeTouch, supportsNativePen;
@@ -68,12 +76,20 @@ final class NativeSession implements AutoCloseable {
     private volatile boolean viewOnly;
     boolean isViewOnly() { return viewOnly; }
     void setViewOnly(boolean value) { viewOnly = value; }
+    int cursorShape; // Main-thread state survives Activity recreation.
+    RemoteCursorBitmap cursorBitmap;
     private int touchDisplay;
     final RemotePrivacyScreen privacyScreen = new RemotePrivacyScreen();
     private int signalState;
     private volatile long signalGeneration;
     private boolean presenceRequested;
     private volatile boolean closed;
+    private Runnable pendingCursor;
+    private final Runnable applyCursor = () -> {
+        Runnable latest;
+        synchronized (this) { latest = pendingCursor; pendingCursor = null; }
+        if (!closed && latest != null) latest.run();
+    };
     private Surface surface;
     private volatile AudioPlayer audio;
     private final SessionDocuments documents;
@@ -94,6 +110,7 @@ final class NativeSession implements AutoCloseable {
     NativeSession(Context context, String host, int port, String remote, String password, Listener listener) {
         this.context = context.getApplicationContext(); this.listener = listener;
         this.host = host; this.port = port; this.remote = remote; this.password = password;
+        signalingProxy = this.context.getSharedPreferences("settings", Context.MODE_PRIVATE).getString(PROXY_PREFERENCE, "");
         timeout = () -> fail(remote.isEmpty() ? L10n.tr("服务器连接超时，请检查服务器地址和网络")
                 : L10n.tr("连接超时，请检查设备 ID、服务器及远端在线状态"));
         direct = remote.contains(":");
@@ -310,6 +327,19 @@ final class NativeSession implements AutoCloseable {
             }
         });
     }
+    // Native owns the bounded image cache. Keep just the latest appearance
+    // between UI turns, including a null bitmap when falling back to a shape.
+    @SuppressWarnings("unused") private synchronized void onNativeCursor(
+            int shape, int[] colors, int width, int height, int hotX, int hotY, float scale) {
+        if (closed) return;
+        boolean schedule = pendingCursor == null;
+        pendingCursor = () -> {
+            cursorShape = shape;
+            cursorBitmap = colors == null ? null : new RemoteCursorBitmap(colors, width, height, hotX, hotY, scale);
+            listener.cursorChanged(shape, cursorBitmap);
+        };
+        if (schedule) main.post(applyCursor);
+    }
     @SuppressWarnings("unused") private void onNativeAudio(byte[] pcm) {
         AudioPlayer player = audio;
         if (!closed && player != null) player.offer(pcm);
@@ -479,6 +509,7 @@ final class NativeSession implements AutoCloseable {
     private static native long nCreate(NativeSession owner, String host, int port, String identity, String logs, String roots, String trustKey, boolean controllerOnly);
     private static native String nGenerateTrustKey();
     private static native String nTrustInfo(String seed, String deviceId);
+    static native String normalizeProxy(String input);
     static native String directEndpoint(String input);
     static native boolean isDomainEndpoint(String input);
     private static native boolean nConnect(long handle, String identity, String remote, String password, String expectedKey, boolean saved);
@@ -501,6 +532,6 @@ final class NativeSession implements AutoCloseable {
     private static native boolean nSendFile(long handle,String path,byte[] name);
     private static native boolean nPumpFiles(long handle);
     private static native void nSurface(long handle, Surface surface);
-    private static native void nVerifySignaling(long handle);
+    private static native void nVerifySignaling(long handle, boolean afterBackground);
     private static native void nDestroy(long handle);
 }

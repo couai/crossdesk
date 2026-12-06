@@ -77,6 +77,8 @@ class ConfigCenter {
   int SetForceRelay(bool force_relay);
   int SetServerHost(const std::string& signal_server_host);
   int SetServerPort(int signal_server_port);
+  static std::optional<std::string> NormalizeSignalingProxy(const std::string& proxy);
+  int SetSignalingProxy(const std::string& proxy);
   int SetServerEndpoint(const std::string& address, int port);
   int SetSelfHosted(bool enable_self_hosted);
 #if defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
@@ -96,6 +98,8 @@ class ConfigCenter {
 #ifdef __APPLE__
   int SetAutoVirtualDisplay(bool enabled);
   bool IsAutoVirtualDisplay() const { return auto_virtual_display_.load(); }
+  int SetMacosImmersiveFullscreen(bool enabled);
+  bool IsMacosImmersiveFullscreenEnabled() const { return macos_immersive_fullscreen_.load(); }
 #endif
   int SetMuteLocalAudio(bool enabled);
   bool IsMuteLocalAudio() const { return mute_local_audio_.load(); }
@@ -140,6 +144,8 @@ class ConfigCenter {
   bool IsReceiverPaddingProbingDisabled() const;
   bool IsForceRelay() const;
   bool IsEnableSrtp() const;
+  const std::string& GetSignalingProxy() const { return signaling_proxy_; }
+  bool HasValidSignalingProxy() const { return signaling_proxy_valid_; }
   std::string GetSignalServerHost() const;
   int GetSignalServerPort() const;
   std::string GetDefaultServerHost() const;
@@ -198,6 +204,8 @@ class ConfigCenter {
   int relay_start_bitrate_bps_ = kDefaultRelayStartBitrateBps;
   static constexpr bool kDefaultDisableReceiverPaddingProbing = true;
   bool disable_receiver_padding_probing_ = kDefaultDisableReceiverPaddingProbing;
+  std::string signaling_proxy_;
+  bool signaling_proxy_valid_ = true;
   std::string signal_server_host_ = "";
   std::string signal_server_host_default_ = "api.crossdesk.cn";
   int signal_server_port_ = 0;
@@ -210,6 +218,7 @@ class ConfigCenter {
   std::atomic<PrivacyScreenMode> privacy_screen_mode_{kDefaultPrivacyScreenMode};
 #ifdef __APPLE__
   std::atomic<bool> auto_virtual_display_{true};
+  std::atomic<bool> macos_immersive_fullscreen_{true};
 #endif
   std::atomic<bool> mute_local_audio_{false};
   std::atomic<bool> lock_on_disconnect_{false};

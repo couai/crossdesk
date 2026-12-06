@@ -88,7 +88,7 @@ GuiRuntime::~GuiRuntime() {
   RestoreHostDisplayResolutions(true);
 }
 
-void GuiRuntime::SendRemoteInput(RemoteAction action, float wheel_delta) {
+void GuiRuntime::SendRemoteInput(RemoteAction action, float wheel_delta, bool precise_scroll) {
   const bool mouse = action.type == ControlType::mouse;
   const bool mouse_move = mouse && action.m.flag == MouseFlag::move;
   if (!mouse && action.type != ControlType::keyboard &&
@@ -125,19 +125,22 @@ void GuiRuntime::SendRemoteInput(RemoteAction action, float wheel_delta) {
     if ((!group && id != target_id) || !available(props) || props->view_only_) continue;
     if (mouse && action.m.relative && !props->relative_mouse_supported_) continue;
     if (wheel) {
-      const int steps = props->scroll_.Consume(action.m.flag == MouseFlag::wheel_vertical,
-          wheel_delta, config_center_->GetWheelSensitivityPercent(props->device_preference_key_));
-      if (steps == 0) continue;
+      const bool precise = precise_scroll && props->precise_wheel_supported_;
+      const int amount = props->scroll_.Consume(action.m.flag == MouseFlag::wheel_vertical,
+          wheel_delta, config_center_->GetWheelSensitivityPercent(props->device_preference_key_),
+          ScrollAccumulator::Clock::now(), precise);
+      if (amount == 0) continue;
       RemoteAction scaled{};
       scaled.type = ControlType::mouse;
       scaled.m = action.m;
-      scaled.m.s = steps;
+      scaled.m.s = precise ? 0 : amount;
+      scaled.m.wheel_delta = precise ? amount : 0;
 #ifdef _WIN32
       if (action.m.flag == MouseFlag::wheel_horizontal) {
         std::lock_guard version_lock(props->remote_version_mutex_);
         // winit negates WM_MOUSEHWHEEL. Windows injection expects the native sign.
         if (props->remote_platform_ == HostPlatform::Windows) {
-          scaled.m.s = -steps;
+          scaled.m.s = -scaled.m.s;
         }
       }
 #endif
@@ -257,6 +260,7 @@ bool GuiRuntime::PublishSharedIdentity(bool include_config) {
     pending_local_config_ =
         {{"op", "config"}, {"config", config_center_->ExportSharedHostConfig()},
          {"privacy_on_connect", config_center_->IsEnablePrivacyScreen()},
+         {"privacy_display_off", config_center_->GetPrivacyScreenMode() == PrivacyScreenMode::display_off},
          {"request", ++next_local_config_request_}};
     local_config_sent_ = false;
     return true;  // Tick sends after startup/reattachment; errors return to the UI.
@@ -279,6 +283,10 @@ bool GuiRuntime::PublishSharedIdentity(bool include_config) {
 int GuiRuntime::CreateConnectionPeer() {
   // The managed frontend peer is a local IPC proxy and never calls MiniRtcInit.
   if (!managed_host_frontend_ && !IdConnectionsAllowed()) return 0;
+  if (!managed_host_frontend_ && !config_center_->HasValidSignalingProxy()) {
+    signal_status_ = MiniRtcSignalStatus::MiniRtcSignalFailed;
+    return -1;
+  }
   // Tick retries after the old peer's leave notification and socket shutdown.
   if (connection_peer_cleanup_.valid()) return 0;
   {
@@ -432,7 +440,8 @@ int GuiRuntime::CreateConnectionPeer() {
   if (unattended_host_ && devices_.EnsureCaptureReady() != 0) return -1;
   {
     std::unique_lock lock(remote_sessions_mutex_);
-    peer_ = MiniRtcCreatePeerWithVideoCodec(&params_, dll_log_path_.c_str(), preferred_video_codec_);
+    peer_ = MiniRtcCreatePeerWithSignalingProxy(&params_, dll_log_path_.c_str(),
+        preferred_video_codec_, managed_host_frontend_ ? "" : config_center_->GetSignalingProxy().c_str());
   }
   if (peer_) {
     LOG_INFO("Create peer instance successful");
@@ -453,6 +462,7 @@ int GuiRuntime::CreateConnectionPeer() {
       });
       local_host_->Send({{"op", "hello"},
           {"privacy_on_connect", config_center_->IsEnablePrivacyScreen()},
+          {"privacy_display_off", config_center_->GetPrivacyScreenMode() == PrivacyScreenMode::display_off},
           {"privacy_requested", privacy_.Requested() || config_center_->IsEnablePrivacyScreen()}});
       LOG_INFO("GUI waiting for persistent host status");
       return 0;

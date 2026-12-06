@@ -63,6 +63,14 @@ session. iOS does not provide an unrestricted background socket keepalive.
 The connection is not deliberately closed on background entry, but continuous
 connectivity cannot be promised outside the supported playback modes.
 
+When the app returns from the background with a network route, it wakes a
+pending signaling retry or checks the open WebSocket with a ping. A matching
+pong preserves the connection. If the probe receives no reply within three
+seconds, the app retries signaling immediately. Establishing the new connection
+and logging in take additional time. Server-requested delays and certificate
+error backoff still apply. If the device is offline on return, the check runs
+when a route becomes available.
+
 On a physical iPhone/iPad, verify automatic PiP when switching apps with remote
 audio both enabled and muted, continuously changing remote frames while another
 app is in front, restoration, pause/resume, close, lock/unlock, and disconnection while PiP
@@ -290,6 +298,12 @@ releases and shortcuts go to the remote computer. Open the system keyboard panel
 to use the iPad or iPhone input method for text composition.
 The mouse or trackpad targets the point under the iPad pointer in either touch
 mode. It supports left, right and middle button drags and scrolling on both axes. Losing focus releases held inputs.
+
+The touch pointer and virtual mouse both follow the desktop’s reported cursor shape,
+including text, pointing hand and resize cursors. When the cursor is already in the
+video, iOS hides the local overlay. When the host sends a custom cursor bitmap, iOS draws it at the reported scale
+and aligns its hotspot with the click position. Until the bitmap is available,
+the standard shape remains visible.
 
 ## System keyboard and remote text
 
@@ -566,8 +580,8 @@ height remains visible. The bounds account for letterboxing. Pinching back to
 ## Touch controls and device validation
 
 By default, the 140 × 68 pt virtual mouse appears in the lower-right corner when the first
-remote frame arrives. Drag its top strip to aim the pointer. The buttons stay in the lower-right
-corner unless you enable **Virtual mouse buttons follow the pointer** in Mouse control. In relative mode, tapping the remote view clicks at the arrow tip.
+remote frame arrives. Drag its top strip to reposition the panel. Enable **Virtual mouse buttons follow the pointer**
+in Mouse control to move the pointer and panel together when dragging the strip. In relative mode, tapping the remote view clicks at the arrow tip.
 A two-finger tap right-clicks at the current pointer in relative mode, or at the
 center of the tap in absolute mode. In absolute mode, a one-finger tap clicks at the touched location. The virtual
 left button always clicks at the arrow tip. The right button right-clicks there. With button following and automatic panning enabled, the video pans

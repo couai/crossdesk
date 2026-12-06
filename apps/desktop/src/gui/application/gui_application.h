@@ -115,6 +115,7 @@ private:
   void SyncStreamWindows();
   void InitializeStreamWindow(StreamView& view);
   void SyncStreamWindow(StreamView& view);
+  void SyncStreamDisplayTabs(StreamView& view, bool connected);
   void SyncDisplayWindows(StreamView& view);
   void SyncSessionUnlock(StreamView& view);
   void SyncStreamCursor(StreamView& view);
@@ -135,6 +136,7 @@ private:
   bool RequestWindowFullscreen(StreamView& view);
   bool WindowFullscreenKeyDown();
   void SetStreamKeyboardFocus(StreamView& view, bool focused);
+  bool UpdateStreamKeyboardCapture(StreamView& view);
   bool AcceptStreamInput(StreamView& view);
   void SyncIncomingControllers();
   void SyncTrustedDevices();
@@ -181,7 +183,7 @@ private:
   void SendPointerInput(int button, int kind, float x, float y, bool shift,
                         bool relative = false);
   void SendScrollInput(float delta_x, float delta_y, float x, float y, bool shift,
-                       bool relative = false);
+                       bool precise, bool relative = false);
   void SendKeyInput(const std::string &text, bool pressed, bool control,
                     bool alt, bool shift, bool meta);
   void Cleanup();

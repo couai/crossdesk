@@ -174,6 +174,8 @@ inline int ApplyMainWindowStrings(
   strings.set_pause_video_when_minimized_hint(
       Text(localization::pause_video_when_minimized_hint[language]));
   strings.set_force_relay(Text(localization::force_relay[language]));
+  strings.set_signaling_proxy_label(Text(localization::signaling_proxy[language]));
+  strings.set_signaling_proxy_hint(Text(localization::signaling_proxy_hint[language]));
   strings.set_self_hosted(
       Text(localization::self_hosted_server_config[language]));
   strings.set_autostart(Text(localization::enable_autostart[language]));
@@ -182,6 +184,8 @@ inline int ApplyMainWindowStrings(
   strings.set_unknown_platform(Text(localization::unknown_platform[language]));
   strings.set_privacy_local_unlock(Text(localization::privacy_local_unlock[language]));
   strings.set_auto_virtual_display(Text(localization::auto_virtual_display[language]));
+  strings.set_immersive_fullscreen(Text(localization::immersive_fullscreen[language]));
+  strings.set_immersive_fullscreen_hint(Text(localization::immersive_fullscreen_hint[language]));
   strings.set_keyboard_settings(Text(localization::keyboard_settings[language]));
 #if defined(__APPLE__)
   strings.set_swap_macos_ctrl_cmd(Text(localization::swap_remote_ctrl_cmd[language]));
@@ -322,10 +326,9 @@ inline int ApplyStreamWindowStrings(
   strings.set_remote_update_title(Text(localization::remote_update_title[language]));
   strings.set_remote_update(Text(localization::remote_update[language]));
   strings.set_remote_update_dismiss(Text(localization::remote_update_dismiss[language]));
-  strings.set_open_display_window(Text(localization::Literal("在独立窗口中查看", language)));
+  strings.set_open_display_window(Text(localization::Literal("在独立窗口中打开", language)));
+  strings.set_cannot_open_display_window(Text(localization::Literal("无法将此屏幕分离为独立窗口。", language)));
   strings.set_display_window_quality_hint(Text(localization::Literal("同时显示多路画面可能会影响画质体验。", language)));
-  strings.set_select_display(Text(localization::select_display[language]));
-  strings.set_send_shortcut(Text(localization::send_shortcut[language]));
   strings.set_privacy_unlocked_title(Text(localization::privacy_unlocked_title[language]));
   strings.set_privacy_unlocked_message(Text(localization::privacy_unlocked_message[language]));
   strings.set_privacy_unlock_confirm(Text(localization::privacy_unlock_confirm[language]));

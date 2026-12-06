@@ -237,6 +237,11 @@ int SessionDeviceManager::InitializeScreenCapturer() {
         // MiniRTC: a broadcast also reaches newly joining peers whose ICE
         // transport is not ready yet.
         if (connected_remote_ids.empty()) return;
+#ifdef _WIN32
+        // Backend progress, including the isolated-frame acknowledgement,
+        // must continue while we withhold transitional desktop frames.
+        if (!from_secure_desktop && owner_.DeferDisplayPublication()) return;
+#endif
 
         if (stream_id.empty()) {
           if (!invalid_video_stream_id_logged_) {
@@ -290,6 +295,11 @@ int SessionDeviceManager::InitializeScreenCapturer() {
                     if (request_keyframe)
                       MiniRtcRequestVideoKeyFrame(peer, stream_id.c_str());
                     if (!send_frame) return 0;
+#ifdef _WIN32
+                    if (request_keyframe)
+                      LOG_DEBUG("Forwarding desktop keyframe request with {} {}x{}",
+                                stream_id, width, height);
+#endif
                     output->captured_timestamp = MiniRtcGetSystemTimeMicros(peer);
                     return PeerSendVideoFrameToPeer(peer, output, stream_id.c_str(),
                                                     wire.data(), wire.size());
@@ -743,7 +753,42 @@ void SessionDeviceManager::PushAudio(const std::string& remote_id,
     }
     found = output_streams_.emplace(remote_id, stream).first;
   }
-  if (!SDL_PutAudioStreamData(found->second, data, static_cast<int>(size))) {
+  auto* stream = found->second;
+  // MiniRTC decodes Opus packets directly on arrival without a playout buffer,
+  // so SDL_AudioStream is the playback queue. Use gentle (+0.5%) resampling to
+  // absorb 48 kHz clock skew or jitter bursts without audible pitch shifts, and
+  // clear only on severe stalls (>300 ms) so normal WAN/PLC bursts do not pop.
+  constexpr int kAudioBytesPerMs =
+      48000 * static_cast<int>(sizeof(int16_t)) / 1000;
+  constexpr int kMaxQueuedAudioBytes = 300 * kAudioBytesPerMs;
+  constexpr int kCatchUpThresholdBytes = 100 * kAudioBytesPerMs;
+  constexpr int kNormalThresholdBytes = 50 * kAudioBytesPerMs;
+  constexpr float kCatchUpFrequencyRatio = 1.005f;
+  if (size > static_cast<size_t>(kMaxQueuedAudioBytes)) {
+    const size_t excess = size - static_cast<size_t>(kMaxQueuedAudioBytes);
+    const size_t offset = (excess + 1) & ~static_cast<size_t>(1);
+    data += offset;
+    size -= offset;
+  }
+  const int incoming = static_cast<int>(size);
+  const int queued = SDL_GetAudioStreamQueued(stream);
+  if (queued >= 0) {
+    if (queued > kMaxQueuedAudioBytes - incoming) {
+      SDL_ClearAudioStream(stream);
+      if (SDL_GetAudioStreamFrequencyRatio(stream) != 1.0f) {
+        SDL_SetAudioStreamFrequencyRatio(stream, 1.0f);
+      }
+    } else if (queued >= kCatchUpThresholdBytes) {
+      if (SDL_GetAudioStreamFrequencyRatio(stream) != kCatchUpFrequencyRatio) {
+        SDL_SetAudioStreamFrequencyRatio(stream, kCatchUpFrequencyRatio);
+      }
+    } else if (queued <= kNormalThresholdBytes) {
+      if (SDL_GetAudioStreamFrequencyRatio(stream) != 1.0f) {
+        SDL_SetAudioStreamFrequencyRatio(stream, 1.0f);
+      }
+    }
+  }
+  if (!SDL_PutAudioStreamData(stream, data, incoming)) {
     LOG_ERROR("Failed to push audio data: {}", SDL_GetError());
     ClearAudio(remote_id);
   }
@@ -905,6 +950,12 @@ void SessionDeviceManager::UpdateInteractions(bool window_shortcut_in_progress) 
     }
   }
 
+#ifdef _WIN32
+  // Sample readiness before syncing: the cached list may still describe the
+  // physical output even though the capture thread already saw the IDD frame.
+  const bool publish_display = owner_.display_publication_pending_ &&
+                               !owner_.WaitingForPrivacyDisplay();
+#endif
   if (owner_.screen_capturer_is_started_ && !capture_stop_pending_ && SyncDisplayInfo()) {
 #if defined(_WIN32) || defined(__OHOS__) || defined(__linux__)
     const int active_display = screen_capturer_->GetCurrentMonitorIndex();
@@ -921,6 +972,17 @@ void SessionDeviceManager::UpdateInteractions(bool window_shortcut_in_progress) 
 #endif
   }
 
+#ifdef _WIN32
+  if (publish_display) {
+    capture_restart_pending_ = true;
+    owner_.display_publication_pending_ = false;
+    if (!controllers.empty()) {
+      LOG_INFO("Privacy: resuming desktop video and display geometry");
+      for (const auto& id : controllers)
+        owner_.AnnounceHostCapabilities(id);
+    }
+  }
+#endif
   if (owner_.start_keyboard_capturer_ && owner_.focus_on_stream_window_ &&
       !owner_.privacy_.Snapshot().input_blocked) {
     // Keep repeats and releases with the window handler that saw the press.

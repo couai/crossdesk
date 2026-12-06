@@ -128,6 +128,14 @@ namespace {
 
 using namespace std::chrono_literals;
 
+bool IsPreciseScrollEvent([[maybe_unused]] const slint::Window& window) {
+#ifdef __APPLE__
+  return window.is_precise_scroll_event();
+#else
+  return false;
+#endif
+}
+
 bool SupportsControlHandCursor([[maybe_unused]] const slint::Window& window) {
 #if defined(_WIN32)
   return LoadCursorW(nullptr, IDC_HAND) != nullptr;
@@ -870,6 +878,20 @@ std::optional<VideoPoint> FileDropPosition(const slint::Window& window) {
 }
 #endif
 
+#if defined(_WIN32) || defined(__APPLE__)
+auto StreamKeyboardTarget(const slint::Window& window) {
+#if defined(_WIN32)
+  return [hwnd = window.win32_hwnd()] {
+    POINT point{};
+    return hwnd && GetForegroundWindow() == hwnd && GetCursorPos(&point) &&
+           GetAncestor(WindowFromPoint(point), GA_ROOT) == hwnd;
+  };
+#else
+  return [view = window.appkit_view()] { return IsMacStreamKeyboardTarget(view); };
+#endif
+}
+#endif
+
 std::optional<VideoPoint> StreamPointerPosition(const slint::Window& window) {
 #if defined(_WIN32)
   const HWND hwnd = window.win32_hwnd();
@@ -1143,6 +1165,8 @@ struct GuiApplication::StreamView {
   SlintVideoPresenter presenter;
   std::shared_ptr<slint::VectorModel<slint::SharedString>> display_model =
       std::make_shared<slint::VectorModel<slint::SharedString>>();
+  std::shared_ptr<slint::VectorModel<slint::SharedString>> display_tab_model =
+      std::make_shared<slint::VectorModel<slint::SharedString>>();
   std::shared_ptr<slint::VectorModel<slint::SharedString>> resolution_model =
       std::make_shared<slint::VectorModel<slint::SharedString>>();
   DisplayResolutionInfo resolution_choices;
@@ -1182,6 +1206,7 @@ struct GuiApplication::StreamView {
 #if defined(__APPLE__)
   int chrome_attempts = 30;
   std::vector<slint::SharedString> titlebar_labels;
+  std::vector<slint::SharedString> titlebar_full_names;
   slint::SharedString titlebar_open_label;
   slint::SharedString titlebar_open_help;
   bool titlebar_can_open = false;
@@ -1205,18 +1230,41 @@ struct GuiApplication::StreamView {
 #endif
   }
 
+  static std::pair<bool, bool> ApplyMacWindowState(const ui::StreamWindow& stream) {
+    const auto& native = stream.window();
+#if defined(__APPLE__)
+    const bool fullscreen = IsStreamWindowFullscreen(native.appkit_view());
+    const bool maximized = !fullscreen && native.is_maximized();
+    stream.set_immersive_fullscreen(fullscreen && IsMacStreamImmersiveFullscreen(native.appkit_view()));
+#else
+    const bool fullscreen = native.is_fullscreen();
+    const bool maximized = native.is_maximized();
+#endif
+    stream.set_fullscreen_enabled(fullscreen);
+    stream.set_window_maximized(maximized);
+    return {fullscreen, maximized};
+  }
+
   void ObserveWindowState() {
     const auto& native = window->window();
+#if defined(__APPLE__)
+    if (IsStreamWindowFullscreenTransitioning(native.appkit_view())) return;
+    const auto [fullscreen, maximized] = ApplyMacWindowState(*window);
+#else
     const bool fullscreen = Fullscreen();
     const bool maximized = native.is_maximized();
+#endif
 #if defined(_WIN32)
-    if (!fullscreen)
-      window->set_windows_titlebar(ConfigureWindowsStreamTitlebar(native.win32_hwnd()));
+    if (window->get_windows_titlebar() && native.win32_hwnd() &&
+        !ConfigureWindowsStreamTitlebar(window))
+      window->set_windows_titlebar(false);
     window->set_fullscreen_top_padding(
         windows_fullscreen.Update(native.win32_hwnd(), fullscreen));
 #endif
+#if !defined(__APPLE__)
     window->set_fullscreen_enabled(fullscreen);
     window->set_window_maximized(maximized);
+#endif
     if (position_attempts > 0 || !Visible() || fullscreen || maximized) return;
     const auto size = native.size();
     const float scale = native.scale_factor();
@@ -1300,6 +1348,9 @@ struct GuiApplication::StreamView {
     session->display_windows_.Reset();
     DetachNativeCursor();
     session->SetVideoRenderer(nullptr);
+#if defined(__APPLE__)
+    ReleaseMacStreamFullscreenPresentation(window->window().appkit_view());
+#endif
     presenter.Detach();
     window->hide();
   }
@@ -1834,6 +1885,7 @@ void GuiApplication::InitializeUi() {
   ui_->main->set_release_welcome_pending(
       last_presented.empty() || IsNewerVersion(last_presented, CROSSDESK_VERSION));
 #if defined(__APPLE__)
+  SetMacStreamImmersiveFullscreen(config_center_->IsMacosImmersiveFullscreenEnabled());
   ui_->video_scheduler.Start([this](double queued_ms) {
     for (auto& [_, view] : ui_->streams)
       if (view.Visible() && view.session->frame_dirty_)
@@ -2108,6 +2160,8 @@ void GuiApplication::ResetSettingsUi(bool gallery_window) {
 #ifdef __APPLE__
   main->set_auto_virtual_display_available(true);
   main->set_auto_virtual_display(config_center_->IsAutoVirtualDisplay());
+  main->set_immersive_fullscreen_available(true);
+  main->set_immersive_fullscreen(config_center_->IsMacosImmersiveFullscreenEnabled());
 #endif
   main->set_swap_macos_ctrl_cmd_available(MacosModifierSwap::kSupported);
   main->set_swap_macos_ctrl_cmd(config_center_->IsSwapMacosCtrlCmd());
@@ -2134,6 +2188,7 @@ void GuiApplication::ResetSettingsUi(bool gallery_window) {
 #else
   main->set_file_save_path(file_transfer_save_path_buf_);
 #endif
+  main->set_signaling_proxy(UiText(config_center_->GetSignalingProxy()));
   main->set_server_host(signal_server_ip_self_);
   main->set_server_port(signal_server_port_self_);
   main->set_self_host_settings_error("");
@@ -2157,7 +2212,8 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
   });
   main->on_gallery_scroll([this, main](float dx, float dy, float x, float y) {
     if (!ui_->gallery_control_id.empty() && !ui_->gallery_transition.Active())
-      SendScrollInput(dx, dy, x, y, main->get_gallery_pointer_shift());
+      SendScrollInput(dx, dy, x, y, main->get_gallery_pointer_shift(),
+                      IsPreciseScrollEvent(main->window()));
   });
   main->on_gallery_key([this](slint::SharedString text, bool pressed,
                              bool ctrl, bool alt, bool shift, bool meta) {
@@ -3059,45 +3115,6 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
       props->cursor_presentation_ = {};
     }
   });
-  stream->on_send_shortcut([this, &view](slint::SharedString shortcut) {
-    const auto& props = view.session;
-    if (!props->peer_ || props->view_only_ || !props->control_mouse_ ||
-        props->connection_status_.load() != MiniRtcConnectionStatus::MiniRtcConnectionConnected) {
-      return;
-    }
-    const std::string name(shortcut);
-    {
-      std::lock_guard lock(props->remote_version_mutex_);
-      if (props->remote_platform_ != HostPlatform::Windows) return;
-    }
-    if (name == "Win") {
-      if (props->closing_ || privacy_.Snapshot().input_blocked || !AcceptStreamInput(view)) return;
-      // The toolbar names a remote key. Swapping the physical Ctrl/Command
-      // keys on a Mac controller must leave this explicit Windows key alone.
-      RemoteAction action{};
-      action.type = ControlType::keyboard;
-      for (const auto edge : {KeyFlag::key_down, KeyFlag::key_up}) {
-        action.k = {0x5B, 0x5B, true, edge};
-        const auto message = action.to_json();
-        const int result = MiniRtcSendReliableDataFrame(
-            props->peer_, message.data(), message.size(), props->keyboard_label_.c_str());
-        if (result != 0) {
-          LOG_WARN("Send toolbar Win key failed, ret={}", result);
-          break;
-        }
-      }
-      return;
-    }
-    if (name != "Ctrl+Alt+Del" && name != "Win+L") return;
-    RemoteAction action{};
-    action.type = ControlType::service_command;
-    action.c.flag = name == "Ctrl+Alt+Del"
-                        ? ServiceCommandFlag::send_sas
-                        : ServiceCommandFlag::lock_workstation;
-    const std::string message = action.to_json();
-    MiniRtcSendReliableDataFrame(props->peer_, message.c_str(), message.size(),
-                          props->control_data_label_.c_str());
-  });
   const auto send_privacy = [&view](bool relock) {
     const auto& props = view.session;
     if (!props->peer_ || props->view_only_ || (!relock && !props->control_mouse_) ||
@@ -3302,12 +3319,17 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
         !view.session->net_traffic_stats_button_pressed_;
   });
   stream->on_toggle_fullscreen([this, &view] {
+#if defined(__APPLE__)
+    if (IsStreamWindowFullscreenTransitioning(view.window->window().appkit_view())) return;
+#endif
     EndSensitivityCapture(view);
     view.sensitivity_capture = StreamView::SensitivityCapture::Ready;
     auto& stream = view.window;
     view.ObserveWindowState();
     const bool enter_fullscreen = !stream->get_fullscreen_enabled();
+#if !defined(__APPLE__)
     stream->set_fullscreen_enabled(enter_fullscreen);
+#endif
     auto& window = stream->window();
     window.request_redraw();
 #if defined(_WIN32)
@@ -3368,16 +3390,18 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
             ? FlushSensitivityCapture(view)
             : !view.WaitingForSensitivityReentry();
     if (send)
-      SendScrollInput(dx, dy, x, y, view.window->get_pointer_shift(), relative);
+      SendScrollInput(dx, dy, x, y, view.window->get_pointer_shift(),
+                      IsPreciseScrollEvent(view.window->window()), relative);
   });
   stream->on_key_input([this, &view](slint::SharedString text, bool pressed,
                               bool control, bool alt, bool shift, bool meta) {
-    if (!AcceptStreamInput(view)) return;
+    if (!AcceptStreamInput(view) || !UpdateStreamKeyboardCapture(view)) return;
     SendKeyInput(std::string(text), pressed, control, alt, shift, meta);
   });
   stream->on_keyboard_focus_changed([this, &view](bool focused) {
     SetStreamKeyboardFocus(view, focused);
   });
+  stream->on_keyboard_pointer_changed([this, &view] { UpdateStreamKeyboardCapture(view); });
 }
 
 void GuiApplication::UpdateTickInterval() {
@@ -3683,10 +3707,10 @@ void GuiApplication::Tick() {
 #else
   SyncStreamKeyboardFocus();
 #endif
-  if (devices_.TakeFullscreenToggle() && focus_on_stream_window_ && ui_->gallery_control_id.empty()) {
-    if (auto* view = FindStreamView(controlled_remote_id_))
-      view->window->invoke_toggle_fullscreen();
-  }
+  auto* focused_stream = focus_on_stream_window_ ? FindStreamView(controlled_remote_id_) : nullptr;
+  if (focused_stream) UpdateStreamKeyboardCapture(*focused_stream);
+  if (devices_.TakeFullscreenToggle() && focused_stream && ui_->gallery_control_id.empty())
+    focused_stream->window->invoke_toggle_fullscreen();
   devices_.UpdateInteractions(WindowFullscreenKeyDown());
   if (devices_.TakeLocalMuteFailure())
     ui_->main->set_offline_warning(UiText(localization::mute_local_audio_failed[localization_language_index_]));
@@ -4832,12 +4856,17 @@ void GuiApplication::SetStreamKeyboardFocus(StreamView& view, bool focused) {
     }
     return;
   }
-  if (focus_on_stream_window_ && controlled_remote_id_ == id &&
-      start_keyboard_capturer_ == props->control_mouse_) return;
+  if (focus_on_stream_window_ && controlled_remote_id_ == id) return;
   if (!controlled_remote_id_.empty()) ReleaseControl();
   controlled_remote_id_ = id;
   focus_on_stream_window_ = true;
-  start_keyboard_capturer_ = props->control_mouse_;
+#if defined(_WIN32) || defined(__APPLE__)
+  // The hook may see the next shortcut before Slint dispatches a pointer leave.
+  const auto target = StreamKeyboardTarget(view.window->window());
+  devices_.SetKeyboardCaptureFilter(target);
+  view.window->on_keyboard_pointer_inside(target);
+#endif
+  UpdateStreamKeyboardCapture(view);
 #if defined(__linux__) && !defined(__OHOS__)
   auto& window = view.window->window();
   keyboard_.SetWaylandSurface(window.wayland_surface());
@@ -4859,6 +4888,17 @@ void GuiApplication::SetStreamKeyboardFocus(StreamView& view, bool focused) {
   if (props->control_mouse_) clipboard_.HandleLocalUpdate();
 }
 
+bool GuiApplication::UpdateStreamKeyboardCapture(StreamView& view) {
+  if (!focus_on_stream_window_ || controlled_remote_id_ != view.session->remote_id_)
+    return false;
+  const bool capture = view.session->control_mouse_ && view.window->invoke_keyboard_pointer_inside();
+  if (std::exchange(start_keyboard_capturer_, capture) && !capture) {
+    devices_.StopKeyboardCapturer();
+    keyboard_.ForceReleasePressedKeys();
+  }
+  return capture;
+}
+
 bool GuiApplication::AcceptStreamInput(StreamView& view) {
   SetStreamKeyboardFocus(view, true);
   return !ui_->releasing_input && focus_on_stream_window_ && view.session->control_mouse_ &&
@@ -4870,6 +4910,7 @@ bool GuiApplication::RequestWindowFullscreen(StreamView& view) {
   SetStreamKeyboardFocus(view, true);
   if (ui_->releasing_input || !focus_on_stream_window_ || !ui_->gallery_control_id.empty() ||
       controlled_remote_id_ != view.session->remote_id_ || view.window->get_local_input_active() ||
+      !view.window->invoke_keyboard_pointer_inside() ||
       (keyboard_capturer_is_started_ && !keyboard_capturer_uses_window_events_)) return false;
   devices_.RequestFullscreenToggle();
   return true;
@@ -5053,6 +5094,7 @@ void GuiApplication::InitializeStreamWindow(StreamView& view) {
   stream->set_custom_titlebar(use_xwayland_gui_);
 #endif
 #if defined(_WIN32)
+  stream->set_windows_titlebar(true);
   stream->set_fullscreen_shortcut_label("Ctrl+Alt+F");
 #elif defined(__APPLE__)
   stream->set_fullscreen_shortcut_label("Globe+F");
@@ -5060,7 +5102,8 @@ void GuiApplication::InitializeStreamWindow(StreamView& view) {
   stream->set_control_hand_cursor_supported(SupportsControlHandCursor(ui_->main->window()));
   RegisterFontAwesome(stream->window());
   ui_localization::ApplyStreamWindowStrings(stream, localization_language_index_);
-  stream->set_displays(view.display_model);
+  stream->set_display_full_names(view.display_model);
+  stream->set_displays(view.display_tab_model);
   stream->set_remote_resolutions(view.resolution_model);
   stream->set_stats_rows(view.stats_model);
   stream->set_native_cursor_supported(kHasNativeStreamCursor);
@@ -5223,6 +5266,71 @@ void GuiApplication::SyncDisplayWindows(StreamView& view) {
   }
 }
 
+void GuiApplication::SyncStreamDisplayTabs(StreamView& view, bool connected) {
+  auto& stream = view.window;
+  const auto& props = view.session;
+  std::vector<slint::SharedString> displays;
+  std::vector<slint::SharedString> tab_labels;
+  {
+    std::lock_guard lock(props->remote_version_mutex_);
+    const char* reason = props->display_windows_reported_ ? "设备不支持" : "被控端版本过低，请升级到最新版本。";
+    if (!connected || props->closing_) reason = "未连接";
+    stream->set_display_window_disabled_hint(UiText(localization::Literal(reason, localization_language_index_)));
+    displays.reserve(props->display_info_list_.size());
+    tab_labels.reserve(props->display_info_list_.size());
+    for (size_t index = 0; index < props->display_info_list_.size(); ++index) {
+      const auto& name = props->display_info_list_[index].name;
+      const auto& type = name == kCrossDeskVirtualDisplayName
+          ? localization::Literal("虚拟屏", localization_language_index_)
+          : localization::display_screen[localization_language_index_];
+      tab_labels.emplace_back(UiText(type + " " + std::to_string(index + 1)));
+      displays.emplace_back(UiText(localization::FormatDisplayLabel(
+          index, name, localization_language_index_)));
+    }
+    if (props->selected_display_ >= int(displays.size())) props->selected_display_ = 0;
+  }
+  const bool can_open = connected && !props->closing_ && props->display_windows_supported_;
+  const int selected = props->selected_display_.load();
+  stream->set_display_windows_supported(can_open);
+#if defined(__APPLE__)
+  auto* metal = dynamic_cast<MacMetalVideoRenderer*>(view.renderer.get());
+  const bool native_tabs = metal && metal->IsAttached();
+  const auto& strings = stream->global<ui::StreamStrings>();
+  const auto open_label = strings.get_open_display_window();
+  const auto open_help = can_open ? strings.get_display_window_quality_hint() : stream->get_display_window_tooltip();
+  if (native_tabs &&
+      (stream->get_native_display_tabs() != native_tabs || view.titlebar_labels != tab_labels ||
+       view.titlebar_full_names != displays ||
+       view.titlebar_open_label != open_label ||
+       view.titlebar_open_help != open_help || view.titlebar_can_open != can_open)) {
+    view.titlebar_labels = tab_labels;
+    view.titlebar_full_names = displays;
+    view.titlebar_selection = selected;
+    view.titlebar_open_label = open_label;
+    view.titlebar_open_help = open_help;
+    view.titlebar_can_open = can_open;
+    metal->SetDisplayTabs(std::vector<std::string>(tab_labels.begin(), tab_labels.end()),
+        std::vector<std::string>(displays.begin(), displays.end()),
+        selected, can_open, std::string(open_label), std::string(open_help),
+        [weak = slint::ComponentWeakHandle(stream)](int index, bool open) {
+          if (auto window = weak.lock()) (*window)->invoke_activate_display_tab(index, open);
+        });
+  } else if (native_tabs && view.titlebar_selection != selected) {
+    view.titlebar_selection = selected;
+    metal->SetSelectedDisplayTab(selected);
+  }
+  const auto hover = native_tabs && view.Visible() && !stream->get_fullscreen_transitioning()
+      ? metal->HoveredDisplayTab() : MacMetalVideoRenderer::DisplayTabHover{};
+  stream->set_native_display_hint_x(hover.x);
+  stream->set_native_display_hint_y(hover.y);
+  stream->set_native_display_hint_label(hover.label_index);
+  stream->set_native_display_tabs(native_tabs);
+#endif
+  ui::UpdateModelRows(*view.display_model, std::move(displays));
+  ui::UpdateModelRows(*view.display_tab_model, std::move(tab_labels));
+  stream->set_selected_display(selected);
+}
+
 void GuiApplication::SyncStreamWindow(StreamView& view) {
   SyncSessionUnlock(view);
   auto& stream = view.window;
@@ -5237,9 +5345,13 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
 #elif defined(__APPLE__)
   if (view.chrome_attempts > 0) {
     if (ConfigureStreamWindowLiveResize(stream->window().appkit_view(),
-            [weak = slint::ComponentWeakHandle(stream)](bool active) {
+            [weak = slint::ComponentWeakHandle(stream), session = std::weak_ptr(props)](bool active) {
               if (auto handle = weak.lock()) {
                 (*handle)->set_fullscreen_transitioning(active);
+                if (!active) {
+                  StreamView::ApplyMacWindowState(**handle);
+                  if (auto props = session.lock()) props->frame_dirty_.store(true);
+                }
                 return (*handle)->get_native_video_enabled();
               }
               return false;
@@ -5253,6 +5365,12 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
     }
   }
 #endif
+  const bool attached_now = view.presenter.EnsureAttached();
+#if defined(__APPLE__)
+  if (attached_now) stream->set_native_display_tabs(false);
+#endif
+  const MiniRtcConnectionStatus status = props->connection_status_.load();
+  SyncStreamDisplayTabs(view, status == MiniRtcConnectionConnected);
   if (view.position_attempts > 0 && NativeWindowReady(stream->window())) {
     if (PositionWindowAtCenter(stream->window(), ui_->main->window(),
             view.normal_size.width, view.normal_size.height))
@@ -5262,11 +5380,12 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
     if (view.position_attempts == 0) stream->show();
   }
   const bool visible = view.Visible();
-  if (view.presenter.EnsureAttached() || (visible && !view.was_visible)) {
+  const bool became_visible = visible && !view.was_visible;
+  if (became_visible) view.presenter.Invalidate();
+  if (attached_now || became_visible) {
     NotifyVideoFrameReady(*props);
   }
   view.was_visible = visible;
-  const MiniRtcConnectionStatus status = props->connection_status_.load();
   bool remote_update_available = false;
   bool wayland_share_ended = false;
   HostPlatform remote_platform = HostPlatform::Unknown;
@@ -5306,7 +5425,6 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
     }
   }
 #endif
-  stream->set_secure_attention_supported(remote_platform == HostPlatform::Windows);
   stream->set_swap_macos_ctrl_cmd_visible(
       MacosModifierSwap::AppliesTo(remote_platform));
   stream->set_service_warning(UiText(
@@ -5452,52 +5570,6 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
   view.ObserveWindowState();
   stream->set_stats_visible(props->net_traffic_stats_button_pressed_);
 
-  std::vector<slint::SharedString> displays;
-  {
-    std::lock_guard lock(props->remote_version_mutex_);
-    stream->set_display_window_disabled_hint(UiText(localization::Literal(
-        props->display_windows_reported_ ? "设备不支持" : "被控端版本过低，请升级到最新版本。",
-        localization_language_index_)));
-    displays.reserve(props->display_info_list_.size());
-    for (size_t index = 0; index < props->display_info_list_.size(); ++index) {
-      displays.emplace_back(UiText(localization::FormatDisplayLabel(
-          index, props->display_info_list_[index].name,
-          localization_language_index_)));
-    }
-    if (props->selected_display_ >= int(displays.size())) props->selected_display_ = 0;
-  }
-  const bool can_open = status == MiniRtcConnectionConnected && !props->closing_ &&
-                        props->display_windows_supported_;
-  stream->set_display_windows_supported(can_open);
-#if defined(__APPLE__)
-  auto* metal = dynamic_cast<MacMetalVideoRenderer*>(view.renderer.get());
-  const bool native_tabs = metal && metal->IsAttached() && !displays.empty();
-  const auto& strings = stream->global<ui::StreamStrings>();
-  const auto open_label = strings.get_open_display_window();
-  const auto open_help = can_open ? strings.get_display_window_quality_hint() : stream->get_display_window_disabled_hint();
-  if (metal && metal->IsAttached() &&
-      (stream->get_native_display_tabs() != native_tabs || view.titlebar_labels != displays ||
-       view.titlebar_selection != props->selected_display_ || view.titlebar_open_label != open_label ||
-       view.titlebar_open_help != open_help || view.titlebar_can_open != can_open)) {
-    view.titlebar_labels = displays;
-    view.titlebar_selection = props->selected_display_;
-    view.titlebar_open_label = open_label;
-    view.titlebar_open_help = open_help;
-    view.titlebar_can_open = can_open;
-    metal->SetDisplayTabs(std::vector<std::string>(displays.begin(), displays.end()),
-        props->selected_display_, can_open, std::string(open_label), std::string(open_help),
-        [weak = slint::ComponentWeakHandle(stream)](int index, bool open) {
-          if (auto window = weak.lock()) (*window)->invoke_activate_display_tab(index, open);
-        });
-  }
-  const auto [hint_x, hint_y] = native_tabs && visible
-      ? metal->DisplayWindowHintPosition() : std::pair{-1.f, 0.f};
-  stream->set_native_display_hint_x(hint_x);
-  stream->set_native_display_hint_y(hint_y);
-  stream->set_native_display_tabs(native_tabs);
-#endif
-  ui::UpdateModelRows(*view.display_model, std::move(displays));
-  stream->set_selected_display(props->selected_display_);
   SyncDisplayWindows(view);
   {
     std::lock_guard lock(props->display_resolution_mutex_);
@@ -6345,12 +6417,16 @@ bool GuiApplication::SaveSettingsFromUi(bool gallery_window) {
 #if _WIN32
   if (ui_->Window(gallery_window)->get_receive_folder_pending()) return false;
 #endif
-  const auto previous_server = GetSignalServerSettings(*config_center_);
+  const auto previous_route = GetSignalingRoute(*config_center_);
   const bool saved = PersistSettingsFromUi(gallery_window);
-  const bool server_changed = previous_server != GetSignalServerSettings(*config_center_);
+  const bool route_changed = previous_route != GetSignalingRoute(*config_center_);
+  auto& other = ui_->Window(!gallery_window);
+  if (previous_route.second != config_center_->GetSignalingProxy() &&
+      std::string(other->get_signaling_proxy()) == previous_route.second)
+    other->set_signaling_proxy(UiText(config_center_->GetSignalingProxy()));
   // Individual settings are committed separately. Even if a later setter
   // fails, the saved endpoint and preview preference already apply.
-  if (saved || server_changed) ApplySettingsFromConfig(server_changed);
+  if (saved || route_changed) ApplySettingsFromConfig(route_changed);
   else settings_.ApplyPreviewPreference();
   if (saved) {
     ResetSettingsUi(gallery_window);
@@ -6522,6 +6598,20 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
         "无法读取设备身份或可信列表，请修复后再启用。", localization_language_index_)));
     return false;
   }
+  const auto proxy = ConfigCenter::NormalizeSignalingProxy(std::string(main->get_signaling_proxy()));
+  if (!proxy) {
+    main->set_settings_tab(0);
+    main->set_settings_save_error(UiText(localization::signaling_proxy_invalid[localization_language_index_]));
+    return false;
+  }
+  const bool proxy_changed = *proxy != config_center_->GetSignalingProxy();
+  if (proxy_changed) {
+    std::lock_guard lock(password_change_mutex_);
+    if (HasActiveSession() || password_change_pending_ || credential_recovery_in_progress_) {
+      main->set_settings_save_error(UiText(localization::console_settings_busy[localization_language_index_]));
+      return false;
+    }
+  }
   const bool has_endpoint = main->get_self_hosted_enabled() ||
       !std::string(main->get_server_host()).empty() ||
       !std::string(main->get_server_port()).empty();
@@ -6530,7 +6620,7 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
     main->set_self_host_settings_open(true);
     return false;
   }
-  if (change_ip_only && (main->get_self_hosted_enabled() != config_center_->IsSelfHosted() ||
+  if (change_ip_only && (proxy_changed || main->get_self_hosted_enabled() != config_center_->IsSelfHosted() ||
       (has_endpoint && (std::string(main->get_server_host()) != config_center_->GetSignalServerHost() ||
                        *ParsePort(main->get_server_port()) != config_center_->GetSignalServerPort())))) {
     main->set_settings_save_error(UiText(localization::ip_only_save_separately[localization_language_index_]));
@@ -6567,6 +6657,11 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
     main->set_self_host_settings_open(true);
     return false;
   }
+  if (proxy_changed && config_center_->SetSignalingProxy(*proxy) != 0) {
+    if (wall_changed) previous_wall.Save(shared_wall_path);
+    main->set_settings_save_error(UiText(localization::Literal("保存失败，请重试", localization_language_index_)));
+    return false;
+  }
   if (config_center_->SetIpDirectEnabled(main->get_ip_direct_enabled_draft()) != 0) {
     if (wall_changed && !previous_wall.Save(shared_wall_path))
       LOG_ERROR("Failed to restore DeskHub settings after IP direct save failure");
@@ -6595,6 +6690,16 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
     main->set_settings_save_error(UiText(
         localization::Literal("保存失败，请重试", localization_language_index_)));
     return false;
+  }
+  const bool immersive = main->get_immersive_fullscreen();
+  if (immersive != config_center_->IsMacosImmersiveFullscreenEnabled()) {
+    if (config_center_->SetMacosImmersiveFullscreen(immersive) != 0) {
+      if (wall_changed) previous_wall.Save(shared_wall_path);
+      main->set_settings_save_error(UiText(localization::Literal("保存失败，请重试", localization_language_index_)));
+      return false;
+    }
+    SetMacStreamImmersiveFullscreen(immersive);
+    ui_->Window(!gallery_window)->set_immersive_fullscreen(immersive);
   }
 #endif
   if (!SaveClipboardSyncSetting(main->get_clipboard_sync_enabled())) {
@@ -6930,6 +7035,8 @@ void GuiApplication::ConnectFromUi(const std::string& input) {
 void GuiApplication::ShowStreamWindow(const std::shared_ptr<RemoteSession>& session) {
   session->stream_window_open_ = true;
   if (auto* view = FindStreamView(session->remote_id_)) {
+    // Let the initial presentation install the display tabs and position the window.
+    if (view->position_attempts > 0) return;
     auto& window = view->window->window();
     window.set_minimized(false);
     view->window->show();
@@ -7243,6 +7350,7 @@ std::optional<VideoPoint> GuiApplication::MapRemotePointer(
 }
 
 void GuiApplication::SyncPointerShift(bool shift) {
+  if (ui_->gallery_control_id.empty() && !start_keyboard_capturer_) return;
   if (keyboard_capturer_is_started_ && !keyboard_capturer_uses_window_events_) {
     // A native Shift edge may already be queued for the next UI tick.
     devices_.DrainCapturedKeyboardInput();
@@ -7347,7 +7455,7 @@ void GuiApplication::SendPointerInput(int button, int kind, float x, float y,
 }
 
 void GuiApplication::SendScrollInput(float delta_x, float delta_y, float x,
-                                     float y, bool shift, bool relative) {
+                                     float y, bool shift, bool precise, bool relative) {
   auto props = FindRemoteSession(controlled_remote_id_);
   if (!props || !props->peer_ || !props->control_mouse_) {
     return;
@@ -7368,7 +7476,7 @@ void GuiApplication::SendScrollInput(float delta_x, float delta_y, float x,
   ui_->pointer_x = point->x;
   ui_->pointer_y = point->y;
   SyncPointerShift(shift);
-  SendRemoteInput(action, delta);
+  SendRemoteInput(action, delta, precise);
 }
 
 void GuiApplication::SendKeyInput(const std::string& text, bool pressed,

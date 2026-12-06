@@ -462,6 +462,7 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
           props->display_info_list_.clear();
           props->wayland_share_ended_ = false;
           props->relative_mouse_supported_ = false;
+          props->precise_wheel_supported_ = false;
           props->remote_app_version_.clear();
           props->remote_platform_ = HostPlatform::Unknown;
           props->modifier_swap_ = {};
@@ -752,6 +753,7 @@ std::string GuiRuntime::BuildHostInformation(bool advertise_trust,
   action.i.wayland_share_ended = !advertise_trust && devices_.WaylandShareEnded();
   action.i.supports_display_windows = devices_.SupportsDisplayWindows();
   action.i.supports_relative_mouse = HostSupportsRelativeMouse();
+  action.i.supports_precise_wheel = kClientPlatform == HostPlatform::Windows;
   action.i.supports_deskhub_preview = true;
   action.i.supports_deskhub_resolution = true;
   action.i.supports_deskhub_fps15 = true;
@@ -763,7 +765,8 @@ std::string GuiRuntime::BuildHostInformation(bool advertise_trust,
   action.i.file_clipboard_version = action.i.supports_file_clipboard ? 2 : 0;
 #endif
   for (std::size_t i = 0; i < action.i.display_num; ++i)
-    LOG_INFO("Local display [{}:{}]", i + 1, action.i.display_list[i]);
+    LOG_INFO("Local display [{}:{}] {}x{}", i + 1, action.i.display_list[i],
+             action.i.right[i] - action.i.left[i], action.i.bottom[i] - action.i.top[i]);
   auto message = action.to_json();
   FreeRemoteAction(action);
   auto information = nlohmann::json::parse(message);
@@ -775,6 +778,9 @@ std::string GuiRuntime::BuildHostInformation(bool advertise_trust,
 }
 
 void GuiRuntime::AnnounceHostCapabilities(const std::string& id) {
+#ifdef _WIN32
+  if (DeferDisplayPublication()) return;
+#endif
   auto message = BuildHostInformation();
 #if defined(_WIN32) || defined(__linux__)
   {

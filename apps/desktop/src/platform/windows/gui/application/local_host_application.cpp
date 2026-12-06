@@ -5,11 +5,11 @@
 #include <web_clipboard_protocol.h>
 #include <algorithm>
 #include <string_view>
-#include <tuple>
 #include <utility>
 
 #include "interactive_desktop.h"
 #include "service_host.h"
+#include "signal_server_settings.h"
 #include "localization.h"
 #include "rd_log.h"
 #include "platform/windows/screen_capturer/dxgi_cursor_state.h"
@@ -23,10 +23,6 @@ Json DeviceInfo(const TrustedDevices::Device& device) {
 TrustedDevices::Device ReadDevice(const Json& message) {
   return {message.at("key").get<std::string>(), message.at("name").get<std::string>(),
           message.at("device").get<std::string>()};
-}
-auto ServerSettings(const ConfigCenter& config) {
-  return std::tuple(config.IsSelfHosted(), config.GetSignalServerHost(),
-                    config.GetSignalServerPort());
 }
 }  // namespace
 
@@ -225,6 +221,8 @@ void GuiApplication::TickLocalHost() {
         if (op == "attached" || op == "hello" || op == "detached") {
           local_gui_ready_ = op != "detached";
           if (op == "detached") {
+            frontend_auto_display_off_ = false;
+            frontend_preparing_display_off_ = false;
             std::string id;
             uint32_t request;
             {
@@ -237,6 +235,8 @@ void GuiApplication::TickLocalHost() {
             devices_.SetNativeCursorPolicy(true, true);
           }
           if (op == "hello") {
+            frontend_auto_display_off_ = message.value("privacy_display_off", false) &&
+                                         message.value("privacy_on_connect", false);
             devices_.SetNativeCursorPolicy(message.value("privacy_on_connect", true),
                 message.value("privacy_requested", true));
           }
@@ -248,6 +248,7 @@ void GuiApplication::TickLocalHost() {
         }
         if (!local_gui_ready_) continue;
         if (op == "privacy_cursor") {
+          frontend_preparing_display_off_ = message.value("preparing_display_off", false);
           if (message.contains("requested"))
             devices_.SetNativeCursorPolicy(host_cursor_default_, message.at("requested").get<bool>());
           const bool hidden = message.at("hidden").get<bool>();
@@ -339,14 +340,16 @@ void GuiApplication::TickLocalHost() {
           PublishLocalHostStatus();
         } else if (op == "config") {
           const auto previous = config_center_->ExportSharedHostConfig();
-          const auto server = ServerSettings(*config_center_);
+          const auto server = GetSignalingRoute(*config_center_);
           bool ok = config_center_->ApplySharedHostConfig(message.at("config")) == 0;
-          const bool reconnect = server != ServerSettings(*config_center_);
+          const bool reconnect = server != GetSignalingRoute(*config_center_);
           if (ok && reconnect && HasActiveSession()) {
             config_center_->ApplySharedHostConfig(previous);
             ok = false;
           }
           if (ok) {
+            frontend_auto_display_off_ = message.value("privacy_display_off", false) &&
+                                         message.value("privacy_on_connect", false);
             devices_.SetNativeCursorPolicy(message.value("privacy_on_connect", true),
                                            host_cursor_preference_);
             ok = PublishSharedIdentity(true);
@@ -412,12 +415,14 @@ void GuiApplication::TickLocalHost() {
         local_config_sent_ = false;
         local_cursor_hidden_sent_.reset();
         local_cursor_request_sent_.reset();
+        local_display_off_pending_sent_.reset();
         local_cursor_policy_ready_ = false;
       }
       if (op == "attached") {
         LOG_INFO("GUI connected to the persistent host channel");
         local_host_->Send({{"op", "hello"},
             {"privacy_on_connect", config_center_->IsEnablePrivacyScreen()},
+            {"privacy_display_off", config_center_->GetPrivacyScreenMode() == PrivacyScreenMode::display_off},
             {"privacy_requested", privacy_.Requested() || config_center_->IsEnablePrivacyScreen()}});
         if (local_reconnect_on_attach_ && GetTickCount64() < local_reconnect_deadline_)
           local_reconnect_on_attach_ = !local_host_->Send(
@@ -616,13 +621,16 @@ void GuiApplication::TickLocalHost() {
     // host owner back as GUI-owned would create a feedback loop on release.
     const bool hidden = SharedDxgiCursorState().LocalPrivacyCursorHidden();
     const bool requested = privacy_.Requested();
+    const bool preparing_display_off = privacy_.PreparingDisplayOff();
     if (requested || !config_center_->IsEnablePrivacyScreen()) local_cursor_policy_ready_ = true;
-    if (local_cursor_hidden_sent_ != hidden ||
+    if (local_cursor_hidden_sent_ != hidden || local_display_off_pending_sent_ != preparing_display_off ||
         (local_cursor_policy_ready_ && local_cursor_request_sent_ != requested)) {
       Json command{{"op", "privacy_cursor"}, {"hidden", hidden}};
+      command["preparing_display_off"] = preparing_display_off;
       if (local_cursor_policy_ready_) command["requested"] = requested;
       if (local_host_->Send(command)) {
         local_cursor_hidden_sent_ = hidden;
+        local_display_off_pending_sent_ = preparing_display_off;
         if (local_cursor_policy_ready_) local_cursor_request_sent_ = requested;
       }
     }

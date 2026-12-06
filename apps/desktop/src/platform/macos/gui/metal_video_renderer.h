@@ -7,7 +7,6 @@
 #include <memory>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 #include "platform/video_renderer.h"
@@ -59,18 +58,26 @@ class MacMetalVideoRenderer final : public VideoRenderer {
   void Detach();
   bool IsAttached() const;
   // Install the monitor selectors in the existing AppKit titlebar accessory.
-  void SetDisplayTabs(const std::vector<std::string>& labels, int selected,
+  void SetDisplayTabs(const std::vector<std::string>& labels,
+                      const std::vector<std::string>& full_names, int selected,
                       bool can_open, const std::string& open_label,
                       const std::string& open_help,
                       std::function<void(int, bool)> activate);
-  std::pair<float, float> DisplayWindowHintPosition() const;
+  void SetSelectedDisplayTab(int selected);
+  struct DisplayTabHover {
+    float x = -1;
+    float y = 0;
+    // A visible hint with no label index belongs to the open-window button.
+    int label_index = -1;
+  };
+  DisplayTabHover HoveredDisplayTab() const;
 
   // Cheap main-thread geometry check used by the UI frame timer. New decoded
   // frames are tracked by GuiRuntime's dirty flag; this covers native resize,
   // scale, stream selection, and retry work without a full session sync.
   bool NeedsSurfaceRedraw() const;
 
-  // Draws the newest queued frame for |remote_id|. top_inset_points reserves
+  // Draws a pending frame for |remote_id|. top_inset_points reserves
   // Slint's tab strip above the native video surface. A rendered outcome
   // carries metadata from the exact slot submitted to the command buffer.
   RenderOutcome RenderLatest(std::string_view remote_id,

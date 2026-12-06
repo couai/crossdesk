@@ -6,6 +6,11 @@ import Network
 import Security
 import UIKit
 
+struct RemoteCursorBitmap {
+    let image: UIImage
+    let hotspot: CGPoint
+}
+
 enum MouseControlMode: String, CaseIterable, Identifiable, Codable {
     case relative
     case absolute
@@ -363,6 +368,8 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     @Published private(set) var thumbnailCleanupError: String?
     private var thumbnailGeneration = UUID()
 
+    private static let proxyKey = "crossdesk.mobile.signaling-proxy"
+    @Published private(set) var signalingProxy = UserDefaults.standard.string(forKey: RemoteSessionModel.proxyKey) ?? ""
     @Published private(set) var customServer = SignalServerConfiguration.loadCustom()
     @Published private(set) var preferences = MobileSessionPreferences.global
     private var activeProfileKey: String?
@@ -431,12 +438,11 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     @Published private(set) var sessionVisible = false
     var canStartConnection: Bool { !isConnecting && !isConnected && !sessionVisible }
     @Published private var videoFrame: RemoteVideoFrame?
-    @Published private(set) var remoteCursorVisible = true
     @Published private(set) var remoteCursorShape = 0
+    @Published private(set) var remoteCursorBitmap: RemoteCursorBitmap?
     @Published private(set) var remoteCursorPosition: CGPoint?
     @Published private(set) var remoteCursorPositionRevision: UInt64 = 0
     @Published private(set) var remoteCursorVisualOffset = CGPoint.zero
-    @Published private(set) var hasRemoteCursorState = false
     private var networkStatistics = RemoteNetworkStatistics()
     private var videoFrameID: UInt64 = 0
     @Published private(set) var displays: [String] = [NSLocalizedString("显示器 1", comment: "")]
@@ -474,6 +480,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     let announcements = AnnouncementInbox()
     let appUpdates = AppUpdateChecker()
     private var appIsActive = false
+    private var signalingResumePending = false
     private lazy var audioPlayer = RemoteAudioPlayer()
     private var activeRemoteID = ""
     private var resolutionPreferenceKey = ""
@@ -502,7 +509,6 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     private var connectionRecorded = false
     private var shouldCaptureThumbnail = false
     private var activeDisplayName = ""
-    private var remoteCursorSequence: UInt32?
     private var remoteServiceAvailable = false
     private var videoWasBackgrounded = false
     private var videoRecoveryTask: Task<Void, Never>?
@@ -545,8 +551,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         networkPath.pathUpdateHandler = { [weak self] path in
             guard path.status == .satisfied else { return }
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.hasNetworkConsent, self.appIsActive else { return }
-                self.bridge.verifySignaling()
+                self?.verifySignalingIfReachable()
             }
         }
         networkPath.start(queue: DispatchQueue(label: "crossdesk.signaling.path"))
@@ -582,11 +587,17 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
 
     var privacyNoticeVisible: Bool { privacyNotice.isVisible }
 
+    private func verifySignalingIfReachable() {
+        guard appIsActive, hasNetworkConsent, networkPath.currentPath.status == .satisfied else { return }
+        bridge.verifySignaling(afterBackground: signalingResumePending)
+        signalingResumePending = false
+    }
+
     func applicationDidBecomeActive() {
         privacyClock = ProcessInfo.processInfo.systemUptime
         privacyScreen.tick(at: privacyClock)
         appIsActive = true
-        if hasNetworkConsent { bridge.verifySignaling() }
+        verifySignalingIfReachable()
         AppOrientation.resume()
         pictureInPicture.didBecomeActive()
         appUpdates.setEnabled(hasNetworkConsent)
@@ -598,6 +609,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
 
     func applicationDidEnterBackground() {
         appIsActive = false
+        signalingResumePending = hasNetworkConsent
         appUpdates.setEnabled(false)
         privacyNotice.didEnterBackground()
         suspendVideoForBackground()
@@ -628,6 +640,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     func revokeNetworkConsent() {
         privacyPreferences.setNetworkConsent(false)
         hasNetworkConsent = false
+        signalingResumePending = false
         appUpdates.setEnabled(false)
         signalConnected = false
         stopPresenceMonitoring()
@@ -670,17 +683,22 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         }
     }
 
-    func setCustomServer(_ server: SignalServerConfiguration?) {
-        guard server != customServer else { return }
+    func setNetworkSettings(server: SignalServerConfiguration?, proxy: String) {
+        let proxyChanged = proxy != signalingProxy
+        guard server != customServer || proxyChanged else { return }
         SignalServerConfiguration.saveCustom(server)
         customServer = server
+        UserDefaults.standard.set(proxy, forKey: Self.proxyKey)
+        signalingProxy = proxy
         let selected = (server ?? .official).history
-        if selected != history {
+        if selected != history || proxyChanged {
             if !canStartConnection { resetConnection() }
             if bridgeConfiguration != nil {
                 bridge.stopNetworking()
                 bridgeConfiguration = nil
             }
+        }
+        if selected != history {
             activeHistory = nil
             activeRemoteID = ""
             shouldCaptureThumbnail = false
@@ -719,7 +737,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         }
         bridge.setVideoAdaptationPolicy(preferences.videoAdaptationPolicy.bridgeValue)
         bridge.configure(withSignalHost: configuration.host,
-                         signalPort: configuration.signalPort)
+                         signalPort: configuration.signalPort, proxy: signalingProxy)
         return true
     }
 
@@ -1371,13 +1389,11 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     }
 
     private func resetRemoteCursorState() {
-        remoteCursorVisible = true
         remoteCursorShape = 0
+        remoteCursorBitmap = nil
         remoteCursorPosition = nil
         remoteCursorPositionRevision &+= 1
         remoteCursorVisualOffset = .zero
-        hasRemoteCursorState = false
-        remoteCursorSequence = nil
     }
 
     func toggleAudio() {
@@ -1767,25 +1783,20 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     }
 
     func rtcBridge(_ bridge: CrossDeskRTCBridge,
-                   didReceiveCursorVisible visible: Bool,
-                   shape: Int,
+                   didReceiveCursorShape shape: Int,
+                   bitmap: UIImage?,
+                   hotspot: CGPoint,
                    positionUpdate: Bool,
                    positionValid: Bool,
                    x: Float,
                    y: Float,
                    visualOffsetX: Float,
                    visualOffsetY: Float,
-                   display displayIndex: Int,
-                   sequence: UInt32) {
-        if let previous = remoteCursorSequence,
-           sequence != 0,
-           Int32(bitPattern: sequence &- previous) <= 0 {
-            return
+                   display displayIndex: Int) {
+        if remoteCursorShape != shape { remoteCursorShape = shape }
+        if remoteCursorBitmap?.image !== bitmap {
+            remoteCursorBitmap = bitmap.map { RemoteCursorBitmap(image: $0, hotspot: hotspot) }
         }
-
-        remoteCursorSequence = sequence
-        remoteCursorVisible = visible
-        remoteCursorShape = min(max(shape, 0), 28)
         remoteCursorVisualOffset = CGPoint(x: CGFloat(visualOffsetX),
                                            y: CGFloat(visualOffsetY))
         if positionUpdate {
@@ -1799,7 +1810,6 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
             }
             remoteCursorPositionRevision &+= 1
         }
-        hasRemoteCursorState = true
     }
 
     func rtcBridge(_ bridge: CrossDeskRTCBridge, didReceiveAudioPCM pcmData: Data) {

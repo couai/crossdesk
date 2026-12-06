@@ -14406,6 +14406,34 @@
       "tr": "Bu grup yeniden adlandırıldı veya silindi. Lütfen yeniden seçim yapın.",
       "he": "שם הקבוצה הזו שונה או שהיא נמחקה. בחרו קבוצה מחדש."
     },
+    "沉浸式全屏": {
+      "zh-Hans": "沉浸式全屏",
+      "en": "Immersive fullscreen",
+      "ru": "Полноэкранный режим с погружением",
+      "zh-Hant": "沉浸式全螢幕",
+      "ja": "没入型フルスクリーン",
+      "ko": "몰입형 전체 화면",
+      "de": "Immersiver Vollbildmodus",
+      "fr": "Plein écran immersif",
+      "es": "Pantalla completa inmersiva",
+      "pt-BR": "Tela cheia imersiva",
+      "tr": "Sürükleyici tam ekran",
+      "he": "מצב מסך מלא ללא הסחות"
+    },
+    "下次将远程会话切换到全屏时，Mac 的菜单栏和程序坞会保持隐藏，即使指针移到屏幕边缘。": {
+      "zh-Hans": "下次将远程会话切换到全屏时，Mac 的菜单栏和程序坞会保持隐藏，即使指针移到屏幕边缘。",
+      "en": "The next time a remote session enters fullscreen, the Mac menu bar and Dock stay hidden even when the pointer reaches a screen edge.",
+      "ru": "При следующем переходе удалённого сеанса в полноэкранный режим строка меню и Dock на Mac останутся скрытыми, даже если подвести указатель к краю экрана.",
+      "zh-Hant": "下次將遠端工作階段切換為全螢幕時，即使將指標移到螢幕邊緣，Mac 選單列和 Dock 也會保持隱藏。",
+      "ja": "次にリモートセッションをフルスクリーンにすると、ポインタを画面の端に移動しても Mac のメニューバーと Dock は表示されません。",
+      "ko": "다음에 원격 세션을 전체 화면으로 전환하면 포인터를 화면 가장자리로 옮겨도 Mac의 메뉴 막대와 Dock이 숨겨진 상태로 유지됩니다.",
+      "de": "Wenn du das nächste Mal eine Remotesitzung in den Vollbildmodus schaltest, bleiben Menüleiste und Dock des Mac auch am Bildschirmrand ausgeblendet.",
+      "fr": "Au prochain passage d’une session distante en plein écran, la barre des menus et le Dock du Mac resteront masqués, même si le pointeur atteint le bord de l’écran.",
+      "es": "La próxima vez que una sesión remota pase a pantalla completa, la barra de menús y el Dock del Mac seguirán ocultos aunque acerques el puntero al borde de la pantalla.",
+      "pt-BR": "Na próxima vez que uma sessão remota entrar em tela cheia, a barra de menus e o Dock do Mac continuarão ocultos mesmo ao mover o ponteiro até a borda da tela.",
+      "tr": "Uzak oturumu bir sonraki kez tam ekrana aldığınızda, imleci ekranın kenarına götürseniz bile Mac menü çubuğu ve Dock gizli kalır.",
+      "he": "בפעם הבאה שחיבור מרוחק יעבור למסך מלא, שורת התפריטים וה-Dock של ה-Mac יישארו מוסתרים גם כשהמצביע יגיע לשולי המסך."
+    },
     "未连接显示器时自动创建虚拟屏": {
       "zh-Hans": "未连接显示器时自动创建虚拟屏",
       "en": "Create a virtual display when no monitor is connected",
@@ -16212,19 +16240,47 @@
       "tr": "Bu cihazda otomatik kilit açma henüz desteklenmiyor.",
       "he": "ביטול נעילה אוטומטי עדיין אינו נתמך במכשיר זה."
     },
-    "在独立窗口中查看": {
-      "zh-Hans": "在独立窗口中查看",
-      "en": "View in separate window",
-      "ru": "Просмотр в отдельном окне",
-      "zh-Hant": "在獨立視窗中檢視",
-      "ja": "別のウィンドウで表示",
-      "ko": "별도 창에서 보기",
-      "de": "In separatem Fenster anzeigen",
-      "fr": "Afficher dans une fenêtre séparée",
-      "es": "Ver en una ventana independiente",
-      "pt-BR": "Ver em uma janela separada",
-      "tr": "Ayrı pencerede görüntüle",
-      "he": "הצגה בחלון נפרד"
+    "虚拟屏": {
+      "zh-Hans": "虚拟屏",
+      "en": "Virtual display",
+      "ru": "Виртуальный экран",
+      "zh-Hant": "虛擬螢幕",
+      "ja": "仮想画面",
+      "ko": "가상 화면",
+      "de": "Virtueller Bildschirm",
+      "fr": "Écran virtuel",
+      "es": "Pantalla virtual",
+      "pt-BR": "Tela virtual",
+      "tr": "Sanal ekran",
+      "he": "מסך וירטואלי"
+    },
+    "在独立窗口中打开": {
+      "zh-Hans": "在独立窗口中打开",
+      "en": "Open in separate window",
+      "ru": "Открыть в отдельном окне",
+      "zh-Hant": "在獨立視窗中開啟",
+      "ja": "別のウィンドウで開く",
+      "ko": "별도 창에서 열기",
+      "de": "In separatem Fenster öffnen",
+      "fr": "Ouvrir dans une fenêtre séparée",
+      "es": "Abrir en una ventana independiente",
+      "pt-BR": "Abrir em uma janela separada",
+      "tr": "Ayrı pencerede aç",
+      "he": "פתיחה בחלון נפרד"
+    },
+    "无法将此屏幕分离为独立窗口。": {
+      "zh-Hans": "无法将此屏幕分离为独立窗口。",
+      "en": "This display cannot be opened in a separate window.",
+      "ru": "Этот экран нельзя открыть в отдельном окне.",
+      "zh-Hant": "無法將此螢幕分離為獨立視窗。",
+      "ja": "この画面は別のウィンドウで開けません。",
+      "ko": "이 화면을 별도 창으로 열 수 없습니다.",
+      "de": "Dieser Bildschirm kann nicht in einem separaten Fenster geöffnet werden.",
+      "fr": "Cet écran ne peut pas être ouvert dans une fenêtre séparée.",
+      "es": "No se puede abrir esta pantalla en una ventana independiente.",
+      "pt-BR": "Não é possível abrir esta tela em uma janela separada.",
+      "tr": "Bu ekran ayrı bir pencerede açılamıyor.",
+      "he": "לא ניתן לפתוח את המסך הזה בחלון נפרד."
     },
     "同时显示多路画面可能会影响画质体验。": {
       "zh-Hans": "同时显示多路画面可能会影响画质体验。",
@@ -16253,6 +16309,62 @@
       "pt-BR": "Role a página remota com dois dedos. Arraste com três dedos para mover a imagem ampliada.",
       "tr": "Uzak sayfayı iki parmakla kaydırın. Yakınlaştırılmış görüntüyü üç parmakla sürükleyin.",
       "he": "גללו את הדף המרוחק בשתי אצבעות. גררו בשלוש אצבעות כדי להזיז את התמונה המוגדלת."
+    },
+    "HTTP 代理": {
+      "zh-Hans": "HTTP 代理",
+      "en": "HTTP proxy",
+      "ru": "HTTP-прокси",
+      "zh-Hant": "HTTP 代理",
+      "ja": "HTTP プロキシ",
+      "ko": "HTTP 프록시",
+      "de": "HTTP-Proxy",
+      "fr": "Proxy HTTP",
+      "es": "Proxy HTTP",
+      "pt-BR": "Proxy HTTP",
+      "tr": "HTTP proxy",
+      "he": "שרת Proxy מסוג HTTP"
+    },
+    "proxy:8080（留空直连）": {
+      "zh-Hans": "proxy:8080（留空直连）",
+      "en": "proxy:8080 (leave blank for direct access)",
+      "ru": "proxy:8080 (пусто — прямое подключение)",
+      "zh-Hant": "proxy:8080（留空直連）",
+      "ja": "proxy:8080（空欄で直接接続）",
+      "ko": "proxy:8080 (비워 두면 직접 연결)",
+      "de": "proxy:8080 (leer für direkte Verbindung)",
+      "fr": "proxy:8080 (laisser vide pour un accès direct)",
+      "es": "proxy:8080 (vacío para conexión directa)",
+      "pt-BR": "proxy:8080 (em branco para conexão direta)",
+      "tr": "proxy:8080 (doğrudan bağlantı için boş bırakın)",
+      "he": "proxy:8080 (להשאיר ריק לחיבור ישיר)"
+    },
+    "代理地址无效。请输入网络管理员提供的 HTTP 代理，例如 proxy.example:8080。": {
+      "zh-Hans": "代理地址无效。请输入网络管理员提供的 HTTP 代理，例如 proxy.example:8080。",
+      "en": "Invalid proxy address. Enter an HTTP proxy such as proxy.example:8080.",
+      "ru": "Недопустимый адрес. Укажите HTTP-прокси, например proxy.example:8080.",
+      "zh-Hant": "代理位址無效。請輸入 HTTP 代理，例如 proxy.example:8080。",
+      "ja": "プロキシのアドレスが無効です。proxy.example:8080 のように HTTP プロキシを入力してください。",
+      "ko": "프록시 주소가 올바르지 않습니다. proxy.example:8080 같은 HTTP 프록시를 입력하세요.",
+      "de": "Ungültige Proxy-Adresse. Geben Sie einen HTTP-Proxy wie proxy.example:8080 ein.",
+      "fr": "Adresse de proxy incorrecte. Saisissez un proxy HTTP, par exemple proxy.example:8080.",
+      "es": "Dirección de proxy no válida. Introduzca un proxy HTTP, como proxy.example:8080.",
+      "pt-BR": "Endereço de proxy inválido. Insira um proxy HTTP, como proxy.example:8080.",
+      "tr": "Geçersiz proxy adresi. proxy.example:8080 gibi bir HTTP proxy girin.",
+      "he": "כתובת ה־Proxy אינה תקינה. יש להזין כתובת HTTP Proxy, למשל proxy.example:8080."
+    },
+    "留空时直接连接。": {
+      "zh-Hans": "留空时直接连接。",
+      "en": "Leave blank to connect directly.",
+      "ru": "Оставьте поле пустым для прямого подключения.",
+      "zh-Hant": "留空時直接連線。",
+      "ja": "空欄にすると直接接続します。",
+      "ko": "비워 두면 직접 연결합니다.",
+      "de": "Für eine direkte Verbindung leer lassen.",
+      "fr": "Laissez ce champ vide pour une connexion directe.",
+      "es": "Deja el campo vacío para conectarte directamente.",
+      "pt-BR": "Deixe em branco para conectar diretamente.",
+      "tr": "Doğrudan bağlanmak için boş bırakın.",
+      "he": "לחיבור ישיר יש להשאיר את השדה ריק."
     }
   },
   "desktop": {
@@ -16555,6 +16667,8 @@
     "windows_service_repair_failed": "修复失败，请检查管理员权限和便携版文件后重试",
     "remote_service_unavailable_message": "远端 Windows 服务不可用，锁屏时无法操作。请在远端安装或修复 CrossDesk 服务。",
     "auto_virtual_display": "未连接显示器时自动创建虚拟屏",
+    "immersive_fullscreen": "沉浸式全屏",
+    "immersive_fullscreen_hint": "下次将远程会话切换到全屏时，Mac 的菜单栏和程序坞会保持隐藏，即使指针移到屏幕边缘。",
     "join_checking": "正在确认设备状态…",
     "join_unresponsive": "对端未响应，请确认设备在线后重试。",
     "join_received": "正在建立远程连接",
@@ -16610,7 +16724,10 @@
     "slint_backend": "Slint 渲染器",
     "slint_backend_hint": "重启后生效。环境变量 SLINT_BACKEND 优先。",
     "trust_pairing_required": "远端尚未信任本机。请在「管理可信设备」中复制本机配对信息，在远端添加后重试。",
-    "wayland_share_ended": "屏幕共享已结束。请重新连接，并在被控端确认共享。"
+    "wayland_share_ended": "屏幕共享已结束。请重新连接，并在被控端确认共享。",
+    "signaling_proxy": "HTTP 代理",
+    "signaling_proxy_hint": "proxy:8080（留空直连）",
+    "signaling_proxy_invalid": "代理地址无效。请输入网络管理员提供的 HTTP 代理，例如 proxy.example:8080。"
   },
   "slint": [
     "此端口已被占用，",
@@ -17447,6 +17564,8 @@
       "不能使用系统保留分组名称",
       "分组名称过长",
       "此分组已更名或删除，请重新选择。",
+      "沉浸式全屏",
+      "下次将远程会话切换到全屏时，Mac 的菜单栏和程序坞会保持隐藏，即使指针移到屏幕边缘。",
       "未连接显示器时自动创建虚拟屏",
       "正在确认设备状态…",
       "对端未响应，请确认设备在线后重试。",
@@ -17572,9 +17691,14 @@
       "请在远端登录界面完成解锁。",
       "macOS 被控端暂不支持自动解锁。",
       "此设备暂不支持自动解锁。",
-      "在独立窗口中查看",
+      "虚拟屏",
+      "在独立窗口中打开",
+      "无法将此屏幕分离为独立窗口。",
       "同时显示多路画面可能会影响画质体验。",
-      "被控端版本过低，请升级到最新版本。"
+      "被控端版本过低，请升级到最新版本。",
+      "HTTP 代理",
+      "proxy:8080（留空直连）",
+      "代理地址无效。请输入网络管理员提供的 HTTP 代理，例如 proxy.example:8080。"
     ],
     "android": [
       "实体按键替代",
@@ -18018,7 +18142,10 @@
       "会话设置",
       "全局默认设置",
       "使用设备专属设置",
-      "仅观看"
+      "仅观看",
+      "HTTP 代理",
+      "留空时直接连接。",
+      "代理地址无效。请输入网络管理员提供的 HTTP 代理，例如 proxy.example:8080。"
     ],
     "ios": [
       "%1$@ 传输失败",
@@ -18434,7 +18561,10 @@
       "会话设置",
       "全局默认设置",
       "使用设备专属设置",
-      "仅观看"
+      "仅观看",
+      "HTTP 代理",
+      "proxy:8080（留空直连）",
+      "代理地址无效。请输入网络管理员提供的 HTTP 代理，例如 proxy.example:8080。"
     ],
     "harmony": [
       "OpenFEC 告知",
@@ -18807,7 +18937,10 @@
       "会话设置",
       "全局默认设置",
       "使用设备专属设置",
-      "仅观看"
+      "仅观看",
+      "HTTP 代理",
+      "留空时直接连接。",
+      "代理地址无效。请输入网络管理员提供的 HTTP 代理，例如 proxy.example:8080。"
     ]
   }
 }

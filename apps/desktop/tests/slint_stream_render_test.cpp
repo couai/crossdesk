@@ -50,7 +50,6 @@ int main() {
   auto& adapter = *backend->adapter;
   stream->window().dispatch_resize_event(slint::LogicalSize({1280, 720}));
   stream->show();
-  stream->set_secure_attention_supported(false);
   stream->set_privacy_visible(true);
   auto rows = std::make_shared<slint::VectorModel<crossdesk::ui::NetworkStatsRow>>();
   stream->set_stats_rows(rows);
@@ -93,10 +92,10 @@ int main() {
       stream->invoke_end_control_drag();
       settle();
     }
-    // With privacy visible and no Windows shortcuts, the toolbar is 376 px.
+    // With privacy visible, the toolbar is 344 px.
     // Its logo moves to the trailing edge when docked on the right.
-    const int control_x = dock_right ? int(stream->get_video_area_width()) - 376 : 0;
-    const slint::LogicalPosition button({float(control_x + (dock_right ? 246 : 282)), top + 19});
+    const int control_x = dock_right ? int(stream->get_video_area_width()) - 344 : 0;
+    const slint::LogicalPosition button({float(control_x + (dock_right ? 214 : 250)), top + 19});
     stream->window().dispatch_pointer_move_event(button);
     settle(35); // Include the tooltip that appears before the click.
     for (bool expanded : {true, false, true, false}) {
