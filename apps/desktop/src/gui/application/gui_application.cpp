@@ -980,7 +980,7 @@ bool PlaceStreamControlPointer(const slint::Window& window, float x, float y,
 #endif
 }
 
-constexpr int kWaylandTitlebarLogicalHeight = 32;
+constexpr int kStreamTitlebarLogicalHeight = 32;
 
 SDL_DisplayID DisplayForSlintWindow(const slint::Window& window) {
   const auto position = window.position();
@@ -1575,7 +1575,7 @@ int GuiApplication::Run(bool login_launch) {
       } while (IsUnattendedEnabled() && !IsCurrentSessionUserDesktopActive());
     }
     std::string identity_error;
-    if (!AttachExistingGuiIdentity(identity_error)) {
+    if (!AttachExistingGuiIdentity(!login_launch, identity_error)) {
       // Startup has already retried transient I/O. A new process would reset
       // the retry budget and hide a persistent failure.
       platform::WindowsRuntimeDaemon::Instance().Shutdown(false);
@@ -1906,7 +1906,6 @@ void GuiApplication::InitializeUi() {
   // window draws at the caption inset while mouse events use the client origin.
 #if defined(__linux__) && !defined(__OHOS__)
   ui_->main->set_custom_titlebar(use_x11_custom_titlebar_);
-  ui_->main->set_wayland_titlebar(use_xwayland_gui_);
   // Set this only at startup so dismissing the notice lasts until exit.
   ui_->main->set_wayland_notice_open(is_wayland_session);
 #endif
@@ -1919,7 +1918,6 @@ void GuiApplication::InitializeUi() {
   ui_->wall->set_gallery_network_devices(ui_->gallery_network_model);
   ui_->wall->set_gallery_mode(true);
   ui_->wall->set_custom_titlebar(ui_->main->get_custom_titlebar());
-  ui_->wall->set_wayland_titlebar(ui_->main->get_wayland_titlebar());
   ui_->wall->set_release_note_blocks(ui_->release_note_blocks_model);
   ui_->wall->set_update_open(false);
   RegisterFontAwesome(ui_->wall->window());
@@ -2113,8 +2111,8 @@ void GuiApplication::ResetSettingsUi(bool gallery_window) {
   main->set_language_index(language_button_value_);
   main->set_slint_backend_index(static_cast<int>(config_center_->GetSlintBackend()));
   main->set_codec_index(video_encode_format_button_value_);
-  main->set_ip_direct_enabled_draft(config_center_->IsIpDirectEnabled());
-  main->set_ip_only_draft(config_center_->IsIpDirectOnly());
+  main->set_network_mode_index(config_center_->IsIpDirectOnly() ? 1 :
+                               config_center_->IsIpDirectEnabled() ? 2 : 0);
   main->set_can_change_ip_only(CanChangeIpOnlyPolicy());
   main->set_settings_save_error("");
   try {
@@ -2122,7 +2120,7 @@ void GuiApplication::ResetSettingsUi(bool gallery_window) {
     if (lan_) {
       listen_all = lan_->identity().listen_all();
     } else {
-      const auto directory = path_manager_->GetConfigPath() / "lan";
+      const auto directory = LanDirectory();
       if (std::filesystem::exists(directory / "identity.json")) {
         lan::Identity identity(directory);
         identity.Load();
@@ -2170,14 +2168,16 @@ void GuiApplication::ResetSettingsUi(bool gallery_window) {
   main->set_trusted_devices_only(config_center_->IsTrustedDevicesOnly());
 #if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
   main->set_privacy_setting_available(true);
-  const auto mode = config_center_->GetPrivacyScreenMode();
-  const auto& modes = kPrivacyScreenModes;
-  const auto selected = std::find(std::begin(modes), std::end(modes), mode);
-  main->set_privacy_mode_index(selected == std::end(modes) ? 0 : static_cast<int>(selected - modes));
   main->set_lock_on_disconnect_available(true);
 #else
   main->set_privacy_setting_available(false);
   main->set_lock_on_disconnect_available(false);
+#endif
+#if defined(_WIN32) || defined(__APPLE__)
+  const auto mode = config_center_->GetPrivacyScreenMode();
+  const auto& modes = kPrivacyScreenModes;
+  const auto selected = std::find(std::begin(modes), std::end(modes), mode);
+  main->set_privacy_mode_index(selected == std::end(modes) ? 0 : static_cast<int>(selected - modes));
 #endif
 #if defined(__OHOS__)
   // The sandbox default is not the system desktop. Show the actual receive
@@ -3561,6 +3561,7 @@ void GuiApplication::Tick() {
     signal_connection_indicator_.Reset();
     CreateConnectionPeer();
   }
+  TickSignalReconnect();
 #if defined(__linux__) && !defined(__OHOS__)
   HeadlessConsole::Instance().Poll(
       signal_connected_.load(),
@@ -3711,6 +3712,9 @@ void GuiApplication::Tick() {
   if (focused_stream) UpdateStreamKeyboardCapture(*focused_stream);
   if (devices_.TakeFullscreenToggle() && focused_stream && ui_->gallery_control_id.empty())
     focused_stream->window->invoke_toggle_fullscreen();
+#if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
+  devices_.SetLayoutTextEnabled(start_keyboard_capturer_ && UseLocalKeyboardLayout());
+#endif
   devices_.UpdateInteractions(WindowFullscreenKeyDown());
   if (devices_.TakeLocalMuteFailure())
     ui_->main->set_offline_warning(UiText(localization::mute_local_audio_failed[localization_language_index_]));
@@ -5091,7 +5095,7 @@ void GuiApplication::InitializeStreamWindow(StreamView& view) {
   }
 #if defined(__linux__) && !defined(__OHOS__)
   stream->window().set_xdg_app_id("crossdesk-remote-control");
-  stream->set_custom_titlebar(use_xwayland_gui_);
+  stream->set_custom_titlebar(ui_->main->get_custom_titlebar());
 #endif
 #if defined(_WIN32)
   stream->set_windows_titlebar(true);
@@ -5125,7 +5129,7 @@ void GuiApplication::InitializeStreamWindow(StreamView& view) {
     NotifyVideoFrameReady(*view.session);
   });
   view.session->SetVideoRenderer(view.renderer);
-  if (stream->get_custom_titlebar()) view.normal_size.height += kWaylandTitlebarLogicalHeight;
+  if (stream->get_custom_titlebar()) view.normal_size.height += kStreamTitlebarLogicalHeight;
   if (auto saved = config_center_->GetStreamWindowSize(view.session->device_preference_key_))
     view.normal_size = *saved;
   stream->window().set_size(slint::LogicalSize({
@@ -6426,7 +6430,8 @@ bool GuiApplication::SaveSettingsFromUi(bool gallery_window) {
     other->set_signaling_proxy(UiText(config_center_->GetSignalingProxy()));
   // Individual settings are committed separately. Even if a later setter
   // fails, the saved endpoint and preview preference already apply.
-  if (saved || route_changed) ApplySettingsFromConfig(route_changed);
+  if (saved || route_changed || ui_->main->get_ip_direct_enabled() != config_center_->IsIpDirectEnabled())
+    ApplySettingsFromConfig(route_changed);
   else settings_.ApplyPreviewPreference();
   if (saved) {
     ResetSettingsUi(gallery_window);
@@ -6483,7 +6488,8 @@ bool GuiApplication::CanChangeIpOnlyPolicy() const {
   return false;
 #elif defined(_WIN32)
   if (managed_host_frontend_)
-    return local_host_ && local_host_->Connected() && host_ip_policy_.Ready();
+    return local_host_ && local_host_->Connected() && host_ip_policy_.Ready() &&
+           local_host_status_.values.contains("ip_direct_enabled");
   // A separate persistent installation cannot be controlled from a portable
   // or alternate frontend. Do not claim that a per-user switch stopped it.
   bool enabled = false;
@@ -6496,23 +6502,27 @@ bool GuiApplication::CanChangeIpOnlyPolicy() const {
 #endif
 }
 
-bool GuiApplication::SaveIpOnlyPolicy(bool only) {
-  if (only == config_center_->IsIpDirectOnly()) return true;
-  if (!CanChangeIpOnlyPolicy()) return false;
+bool GuiApplication::SaveNetworkAccess(bool enable_ip, bool only) {
+  const bool previous_only = config_center_->IsIpDirectOnly();
+  if (only == previous_only && enable_ip == config_center_->IsIpDirectEnabled()) return true;
+  if (only != previous_only && !CanChangeIpOnlyPolicy()) return false;
 #ifdef _WIN32
   if (managed_host_frontend_) {
-    const auto request = host_ip_policy_.Begin(only);
+    if (!CanChangeIpOnlyPolicy() || (enable_ip && !PrepareUnattendedLan())) return false;
+    const auto request = host_ip_policy_.Begin(only, enable_ip);
     if (!request) return false;
-    if (!SendLocalHostCommand({{"op", "ip_policy"}, {"request", *request}, {"only", only}})) {
+    if (!SendLocalHostCommand({{"op", "ip_policy"}, {"request", *request},
+                               {"only", only}, {"enable_ip", enable_ip}})) {
       host_ip_policy_.Reject(*request);
       return false;
     }
+    reconcile_host_lan_policy_ = true;
     host_ip_policy_deadline_ = GetTickCount64() + 15000;
     return true;
   }
 #endif
-  if (config_center_->SetIpDirectOnly(only) != 0) return false;
-  if (only) StopIdConnections();
+  if (config_center_->SetNetworkAccess(enable_ip, only) != 0) return false;
+  if (only && !previous_only) StopIdConnections();
   return true;
 }
 
@@ -6547,20 +6557,22 @@ void GuiApplication::SyncIpOnlyPolicyUi() {
   }
   ui_->wall->set_id_connections_blocked(id_blocked);
   for (const auto& window : {ui_->main, ui_->wall}) {
-    const bool saved = config_center_->IsIpDirectOnly();
-    if (saved != window->get_ip_only_saved()) {
+    const int saved = config_center_->IsIpDirectOnly() ? 1 : config_center_->IsIpDirectEnabled() ? 2 : 0;
+    if (saved != window->get_network_mode_saved()) {
       // A reply can arrive after settings were reopened or in the other
       // window. Never turn a stale draft into an implicit restore-ID action.
-      window->set_ip_only_saved(saved);
-      window->set_ip_only_draft(saved);
+      window->set_network_mode_saved(saved);
+      window->set_network_mode_index(saved);
     }
 #ifdef _WIN32
-    if (managed_host_frontend_)
-      window->set_can_change_ip_only(CanChangeIpOnlyPolicy());
+    if (managed_host_frontend_) {
+      const bool ready = CanChangeIpOnlyPolicy();
+      window->set_can_change_ip_only(ready);
+      window->set_network_mode_editable(ready);
+    }
 #endif
-    window->set_ip_only_status(id_blocked ? UiText((cleanup_failed
-        ? localization::ip_only_apply_failed : confirmed_only
-        ? localization::ip_only_active : host_unconfirmed
+    window->set_ip_only_status(id_blocked && (cleanup_failed || !confirmed_only)
+        ? UiText((cleanup_failed ? localization::ip_only_apply_failed : host_unconfirmed
         ? localization::ip_only_host_unconfirmed : localization::ip_only_applying)
             [localization_language_index_]) : slint::SharedString{});
   }
@@ -6573,8 +6585,6 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
   if (managed_host_frontend_)
     local_host_status_.config_dirty = local_host_status_.identity_dirty = true;
 #endif
-  const bool previous_ip_enabled = config_center_->IsIpDirectEnabled();
-  const auto previous_connection_mode = config_center_->GetConnectionMode();
   auto& main = ui_->Window(gallery_window);
   main->set_settings_save_error("");
   const bool ip_only = main->get_ip_only_draft();
@@ -6582,15 +6592,6 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
   const bool change_ip_only = ip_only != saved_ip_only;
   if (change_ip_only && !CanChangeIpOnlyPolicy()) {
     main->set_settings_save_error(UiText(localization::ip_only_unavailable[localization_language_index_]));
-    return false;
-  }
-  if (ip_only && !main->get_ip_direct_enabled_draft()) {
-    main->set_settings_save_error(UiText(localization::ip_only_requires_ip[localization_language_index_]));
-    return false;
-  }
-  if (change_ip_only && ((saved_ip_only && !main->get_ip_direct_enabled_draft()) ||
-                        main->get_autostart_enabled() != config_center_->IsEnableAutostart())) {
-    main->set_settings_save_error(UiText(localization::ip_only_save_separately[localization_language_index_]));
     return false;
   }
   if (main->get_trusted_devices_only() && !trusted_devices_) {
@@ -6662,13 +6663,6 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
     main->set_settings_save_error(UiText(localization::Literal("保存失败，请重试", localization_language_index_)));
     return false;
   }
-  if (config_center_->SetIpDirectEnabled(main->get_ip_direct_enabled_draft()) != 0) {
-    if (wall_changed && !previous_wall.Save(shared_wall_path))
-      LOG_ERROR("Failed to restore DeskHub settings after IP direct save failure");
-    main->set_settings_save_error(UiText(
-        localization::Literal("无法保存 IP 连接设置，请重试。", localization_language_index_)));
-    return false;
-  }
 #if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
   if (config_center_->SetLockOnDisconnect(main->get_lock_on_disconnect_enabled()) != 0) {
     if (wall_changed && !previous_wall.Save(shared_wall_path))
@@ -6716,16 +6710,17 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
     return false;
   }
   SyncMacosModifierSwapSetting();
+#if defined(_WIN32) || defined(__APPLE__)
   const int mode_index = main->get_privacy_mode_index();
   const auto& modes = kPrivacyScreenModes;
-  if (main->get_privacy_setting_available() &&
-      (mode_index < 0 || mode_index >= static_cast<int>(std::size(modes)) ||
-       config_center_->SetPrivacyScreenMode(modes[mode_index]) != 0)) {
+  if (mode_index < 0 || mode_index >= static_cast<int>(std::size(modes)) ||
+      config_center_->SetPrivacyScreenMode(modes[mode_index]) != 0) {
     if (wall_changed) previous_wall.Save(shared_wall_path);
     main->set_settings_save_error(UiText(
         localization::Literal("保存失败，请重试", localization_language_index_)));
     return false;
   }
+#endif
   if (config_center_->SetDesktopRealtimeRateControl(main->get_desktop_realtime_rate_control()) != 0) {
     if (wall_changed) previous_wall.Save(shared_wall_path);
     main->set_settings_save_error(UiText(localization::Literal(
@@ -6749,16 +6744,12 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
         lan_->identity().SaveListenerMode(listen_all, {});
     } else if (listen_all != main->get_lan_listen_all()) {
       // Do not open/create an inactive identity when this preference is unchanged.
-      lan::Identity identity(path_manager_->GetConfigPath() / "lan");
+      lan::Identity identity(LanDirectory());
       identity.Load();
       if (listen_all != identity.listen_all())
         identity.SaveListenerMode(listen_all, {});
     }
   } catch (const std::exception& error) {
-    if (config_center_->IsIpDirectEnabled() != previous_ip_enabled &&
-        (config_center_->SetIpDirectEnabled(previous_ip_enabled) != 0 ||
-         config_center_->SetConnectionMode(previous_connection_mode) != 0))
-      LOG_ERROR("Failed to restore IP availability after listener settings failure");
     if (wall_changed && !previous_wall.Save(shared_wall_path))
       LOG_ERROR("Failed to restore DeskHub settings after listener settings failure");
     main->set_settings_tab(0);
@@ -6790,6 +6781,16 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
   }
   config_center_->SetForceRelay(main->get_force_relay_enabled());
   main->set_force_relay_enabled(config_center_->IsForceRelay());
+  if (config_center_->SetTrustedDevicesOnly(main->get_trusted_devices_only()) != 0) {
+    main->set_settings_save_error(UiText(localization::Literal(
+        "无法保存可信设备设置，请重试。", localization_language_index_)));
+    return false;
+  }
+  TickControllerTrust();
+  if (!SaveNetworkAccess(main->get_ip_direct_enabled_draft(), ip_only)) {
+    main->set_settings_save_error(UiText(localization::ip_only_save_failed[localization_language_index_]));
+    return false;
+  }
 #if !defined(__OHOS__)
 #ifdef _WIN32
   std::string autostart_error;
@@ -6850,19 +6851,9 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
         props->preview_needs_sync_ = true;
     ui_->gallery_synced = {};
   }
-  if (config_center_->SetTrustedDevicesOnly(main->get_trusted_devices_only()) != 0) {
-    main->set_settings_save_error(UiText(localization::Literal(
-        "无法保存可信设备设置，请重试。", localization_language_index_)));
-    return false;
-  }
-  TickControllerTrust();
   if (!PublishSharedIdentity(true)) {
     main->set_settings_save_error(UiText(localization::Literal(
         "保存失败，请重试", localization_language_index_)));
-    return false;
-  }
-  if (change_ip_only && !SaveIpOnlyPolicy(ip_only)) {
-    main->set_settings_save_error(UiText(localization::ip_only_save_failed[localization_language_index_]));
     return false;
   }
   if (config_center_->SetUseRemoteCursor(main->get_use_remote_cursor()) != 0) {
@@ -7479,6 +7470,30 @@ void GuiApplication::SendScrollInput(float delta_x, float delta_y, float x,
   SendRemoteInput(action, delta, precise);
 }
 
+#if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
+bool GuiApplication::UseLocalKeyboardLayout() {
+  if (controlled_remote_id_.empty()) return false;
+  if (auto* view = FindStreamView(controlled_remote_id_);
+      ui_->gallery_control_id.empty() && view && view->window->get_game_mode_enabled())
+    return false;
+  if (gallery_group_control_id_ != controlled_remote_id_) {
+    const auto props = FindRemoteSession(controlled_remote_id_);
+    return props && props->layout_text_supported_;
+  }
+  // A group shares one physical key state. Use text only when every
+  // recipient can consume the same sequence of commits and shortcuts.
+  std::shared_lock lock(remote_sessions_mutex_);
+  bool has_recipient = false;
+  for (const auto& [id, props] : remote_sessions_) {
+    if (!props || !props->peer_ || props->closing_ || props->view_only_ ||
+        props->connection_status_ != MiniRtcConnectionStatus::MiniRtcConnectionConnected) continue;
+    if (!props->layout_text_supported_) return false;
+    has_recipient = true;
+  }
+  return has_recipient;
+}
+#endif
+
 void GuiApplication::SendKeyInput(const std::string& text, bool pressed,
                                   bool control, bool alt, bool shift,
                                   bool meta) {
@@ -7499,6 +7514,36 @@ void GuiApplication::SendKeyInput(const std::string& text, bool pressed,
   }
 
   const int virtual_key = SlintKeyToWindowsVk(text);
+#if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
+  const auto character = DecodeFirstUtf8CodePoint(text);
+  if (character > 0x20 && !(character >= 0x7f && character <= 0x9f) &&
+      !(character >= 0xF700 && character <= 0xF8FF) &&
+      UseLocalKeyboardLayout() && (
+#if defined(__linux__) && !defined(__OHOS__)
+          keyboard_.UsesWaylandWindow() ||
+#endif
+          !keyboard_.IsKeyPressed(virtual_key))) {
+    // Slint already provides layout-resolved text when the native hook is unavailable.
+    bool text_chord = !control && !alt;
+#ifdef _WIN32
+    if (!text_chord && !meta && character <= 0xffff &&
+        keyboard_.IsKeyPressed(VK_RMENU) && !keyboard_.IsKeyPressed(VK_LMENU) &&
+        !keyboard_.IsKeyPressed(VK_RCONTROL)) {
+      // Right Alt is also an ordinary shortcut modifier on some layouts.
+      const SHORT stroke = VkKeyScanExW(static_cast<wchar_t>(character), GetKeyboardLayout(0));
+      text_chord = stroke != -1 && (HIBYTE(stroke) & 6) == 6;  // Ctrl + Alt
+    }
+#elif defined(__APPLE__)
+    // Slint maps Command to control and Control to meta. Option selects characters.
+    text_chord = !control;
+#endif
+    if (!meta && text_chord) {
+      keyboard_.SyncPointerShift(shift);
+      keyboard_.SendWindowKey(virtual_key, pressed, shift, false, text);
+      return;
+    }
+  }
+#endif
   keyboard_.SendWindowKey(virtual_key, pressed, shift, text == "\x13");
 }
 

@@ -68,9 +68,8 @@ class ConfigCenter {
   int SetLanguage(LANGUAGE language);
   int SetSlintBackend(SlintBackendPreference backend);
   int SetConnectionMode(CONNECTION_MODE mode);
-  int SetIpDirectEnabled(bool enabled);
+  int SetNetworkAccess(bool enable_ip, bool ip_only);
   // The Windows transport host stores this even though it has no LAN listener.
-  int SetIpDirectOnly(bool enabled);
   int SetDesktopRealtimeRateControl(bool enabled);
   int SetVideoEncodeFormat(VIDEO_ENCODE_FORMAT video_encode_format);
   int SetTurnMode(TURN_MODE turn_mode);
@@ -94,7 +93,6 @@ class ConfigCenter {
   int SetDaemon(bool enable_daemon);
   int SetPrivacyScreen(bool enable_privacy_screen);
   int SetPrivacyLocalUnlock(bool allowed);
-  int SetPrivacyScreenMode(PrivacyScreenMode mode);
 #ifdef __APPLE__
   int SetAutoVirtualDisplay(bool enabled);
   bool IsAutoVirtualDisplay() const { return auto_virtual_display_.load(); }
@@ -155,7 +153,12 @@ class ConfigCenter {
   bool IsEnableDaemon() const;
   bool IsEnablePrivacyScreen() const;
   bool IsPrivacyLocalUnlockAllowed() const;
+#if defined(_WIN32) || defined(__APPLE__)
+  int SetPrivacyScreenMode(PrivacyScreenMode mode);
   PrivacyScreenMode GetPrivacyScreenMode() const { return privacy_screen_mode_.load(); }
+#else
+  static constexpr PrivacyScreenMode GetPrivacyScreenMode() { return PrivacyScreenMode::black; }
+#endif
   bool IsLockOnDisconnect() const;
   bool IsTrustedDevicesOnly() const;
   bool IsSaveRemotePreviews() const;
@@ -174,13 +177,17 @@ class ConfigCenter {
   int Load(LoadMode mode = LoadMode::RepairFile);
   int Save();
   // Only connection/admission preferences cross into the SYSTEM host profile.
-  std::string ExportSharedHostConfig(std::optional<bool> ip_only = {}) const;
+  std::string ExportSharedHostConfig(std::optional<bool> ip_only = {},
+                                     std::optional<bool> enable_ip = {}) const;
   // The protected machine snapshot is authoritative for the SYSTEM host.
   // The caller must successfully publish it before changing live policy.
-  void UsePersistedHostIpPolicy(bool only) { ip_direct_only_ = only; }
-  int MirrorHostIpPolicy(bool only);
+  void UsePersistedHostIpPolicy(bool only, std::optional<bool> enable_ip = {}) {
+    if (enable_ip) enable_ip_direct_ = *enable_ip;
+    ip_direct_only_ = only;
+  }
+  int MirrorHostIpPolicy(bool only, std::optional<bool> enable_ip = {});
   int ApplySharedHostConfig(const std::string& contents, bool* save_failed = nullptr,
-                            bool import_ip_policy = false);
+                            bool import_ip_policy = false, bool apply_lan_availability = false);
 
  private:
   int CommitIni(bool warn_only = false);
@@ -215,7 +222,9 @@ class ConfigCenter {
   bool enable_daemon_ = false;
   std::atomic<bool> enable_privacy_screen_{false};
   std::atomic<bool> privacy_local_unlock_allowed_{true};
+#if defined(_WIN32) || defined(__APPLE__)
   std::atomic<PrivacyScreenMode> privacy_screen_mode_{kDefaultPrivacyScreenMode};
+#endif
 #ifdef __APPLE__
   std::atomic<bool> auto_virtual_display_{true};
   std::atomic<bool> macos_immersive_fullscreen_{true};

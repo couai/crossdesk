@@ -1,3 +1,4 @@
+import { LinuxTitlebar, LinuxTitlebarStyle } from "linux_titlebar.slint";
 import { SurfaceSeparator, FlatSurface, UiSurface } from "ui_surface.slint";
 import { TrustedDevicesDialog, TrustedDeviceEntry, TrustStrings } from "trusted_devices.slint";
 import { ControllerEntry, ServerPanel, ServerStrings } from "server_window.slint";
@@ -485,7 +486,7 @@ export component MainWindow inherits Window {
     min-height: root.minimum-window-height;
     max-height: root.gallery-mode ? 16384px : root.minimum-window-height;
     no-frame: root.custom-titlebar;
-    background: root.wayland-titlebar ? transparent : white;
+    background: root.custom-titlebar ? transparent : white;
     default-font-size: ImGuiFontStyle.base;
 
     // Fixed role for this window instance; opening DeskHub creates another window.
@@ -586,14 +587,12 @@ export component MainWindow inherits Window {
 
     public function reset-gallery-transient() { gallery.reset-transient(); root.menu-open = false; root.gallery-network-open = false; }
     in property <bool> custom-titlebar: false;
-    in property <bool> wayland-titlebar: false;
     in property <bool> window-active: true;
     private property <length> titlebar-height:
-        root.custom-titlebar && !root.gallery-fullscreen ? (root.wayland-titlebar ? 32px : 31px) : 0px;
+        root.custom-titlebar && !root.gallery-fullscreen ? LinuxTitlebarStyle.height : 0px;
     out property <length> minimum-window-width: 640px;
     out property <length> minimum-window-height:
         (root.gallery-mode ? 448px : 472px + config-notice.height) + root.titlebar-height;
-    private property <length> wayland-corner-radius: 12px;
     in property <[ControllerEntry]> controllers;
     in-out property <int> selected-controller: 0;
     in-out property <bool> controller-panel-open: false;
@@ -609,7 +608,9 @@ export component MainWindow inherits Window {
     in property <string> local-password: "";
     in property <bool> ip-direct-enabled: true;
     in property <bool> id-connections-blocked;
-    in property <bool> ip-only-saved;
+    in property <int> network-mode-saved: 2;
+    in property <bool> network-mode-editable: true;
+    private property <bool> ip-only-saved: root.network-mode-saved == 1;
     in property <bool> can-change-ip-only;
     in property <string> ip-only-status;
     changed id-connections-blocked => {
@@ -939,8 +940,9 @@ export component MainWindow inherits Window {
     in property <[string]> slint-backend-options;
     in-out property <int> slint-backend-index: 0;
     in-out property <int> codec-index: 0;
-    in-out property <bool> ip-direct-enabled-draft: true;
-    in-out property <bool> ip-only-draft;
+    in-out property <int> network-mode-index: 2;
+    out property <bool> ip-direct-enabled-draft: root.network-mode-index != 0;
+    out property <bool> ip-only-draft: root.network-mode-index == 1;
     in-out property <bool> lan-listen-all-draft: true;
     in property <string> settings-save-error;
     in-out property <bool> force-relay-enabled: false;
@@ -1304,191 +1306,25 @@ export component MainWindow inherits Window {
     window-surface := Rectangle {
         width: root.width;
         height: root.height;
-        background: root.wayland-titlebar ? #f6f5f4 : transparent;
-        border-radius:
-            root.wayland-titlebar ? root.wayland-corner-radius : 0px;
-        clip: root.wayland-titlebar;
+        background: root.custom-titlebar ? LinuxTitlebarStyle.background : transparent;
+        border-radius: root.custom-titlebar && !root.gallery-fullscreen && !root.maximized
+            ? LinuxTitlebarStyle.corner-radius : 0px;
+        clip: root.custom-titlebar;
 
-        if root.custom-titlebar && root.wayland-titlebar && !root.gallery-fullscreen: Rectangle {
-            x: 0px;
-            y: 0px;
+        if root.custom-titlebar && !root.gallery-fullscreen: LinuxTitlebar {
             width: parent.width;
-            height: root.titlebar-height;
-            background: #f6f5f4;
             z: 100;
-
-            Text {
-                x: 80px;
-                width: parent.width - 160px;
-                height: parent.height;
-                text: root.title;
-                color: root.window-active ? #3d3d3d : #747474;
-                font-size: 12px;
-                font-weight: 600;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                overflow: elide;
+            caption: root.title;
+            window-active: root.window-active;
+            minimize-label: UiStrings.window-minimize;
+            close-label: UiStrings.window-close;
+            drag(phase, x, y) => {
+                if phase == 1 { root.copy-feedback = CopyFeedback.idle; }
+                root.main-title-drag(phase, x, y);
             }
-            wayland-title-drag := TouchArea {
-                width: parent.width - 80px;
-                property <int> phase: self.pressed ? 1 : 0;
-                changed phase => {
-                    if self.pressed { root.copy-feedback = CopyFeedback.idle; }
-                    root.main-title-drag(phase, self.mouse-x, self.mouse-y);
-                }
-                moved => {
-                    if (self.pressed) {
-                        root.main-title-drag(2, self.mouse-x, self.mouse-y);
-                    }
-                }
-            }
-            wayland-minimize-button := Rectangle {
-                x: parent.width - 74px;
-                y: 4px;
-                width: 24px;
-                height: 24px;
-                border-radius: 12px;
-                background: wayland-minimize-touch.pressed ? #c0bfbc
-                          : wayland-minimize-touch.has-hover ? #deddda
-                          : root.window-active ? #e6e6e6
-                                               : transparent;
-                accessible-role: button;
-                accessible-label: UiStrings.window-minimize;
-                accessible-action-default => { wayland-minimize-touch.clicked(); }
-                Rectangle {
-                    x: 8px;
-                    y: 13px;
-                    width: 8px;
-                    height: 0.75px;
-                    background: root.window-active
-                        || wayland-minimize-touch.has-hover
-                        || wayland-minimize-touch.pressed ? #454545 : #898989;
-                }
-                wayland-minimize-touch := TouchArea {
-                    clicked => { root.minimize-main-window(); }
-                }
-            }
-            wayland-close-button := Rectangle {
-                x: parent.width - 34px;
-                y: 4px;
-                width: 24px;
-                height: 24px;
-                border-radius: 12px;
-                background: wayland-close-touch.pressed ? #b2161d
-                          : wayland-close-touch.has-hover ? #e01b24
-                          : root.window-active ? #e6e6e6
-                                               : transparent;
-                accessible-role: button;
-                accessible-label: UiStrings.window-close;
-                accessible-action-default => { wayland-close-touch.clicked(); }
-                Path {
-                    width: parent.width;
-                    height: parent.height;
-                    viewbox-width: 24;
-                    viewbox-height: 24;
-                    commands: "M 14.75 14.75 L 8.25 8.25 M 14.75 8.25 L 8.25 14.75";
-                    stroke: wayland-close-touch.has-hover
-                        || wayland-close-touch.pressed ? white
-                        : root.window-active ? #454545 : #898989;
-                    stroke-width: 1px;
-                }
-                wayland-close-touch := TouchArea {
-                    clicked => { root.close-main-window(); }
-                }
-            }
-            SurfaceSeparator {
-                y: parent.height - 1px;
-                height: 1px;
-                outline-color: UiSurface.separator;
-            }
+            minimize => { root.minimize-main-window(); }
+            close => { root.close-main-window(); }
         }
-
-    if root.custom-titlebar && !root.wayland-titlebar && !root.gallery-fullscreen: Rectangle {
-        x: 0px;
-        y: 0px;
-        width: root.width;
-        height: 31px;
-        background: #f9f9f9;
-        z: 100;
-
-        Image {
-            x: 8px;
-            y: 7px;
-            width: 16px;
-            height: 16px;
-            source: @image-url("../../../resources/linux/crossdesk_16x16.png");
-            image-fit: contain;
-        }
-        Text {
-            x: 30px;
-            width: parent.width - 122px;
-            height: parent.height;
-            text: root.title;
-            color: #202124;
-            font-size: 12px;
-            vertical-alignment: center;
-            overflow: elide;
-        }
-        title-drag := TouchArea {
-            x: 0px;
-            width: parent.width - 92px;
-            property <int> phase: self.pressed ? 1 : 0;
-            changed phase => {
-                if self.pressed { root.copy-feedback = CopyFeedback.idle; }
-                root.main-title-drag(phase, self.mouse-x, self.mouse-y);
-            }
-            moved => { if (self.pressed) { root.main-title-drag(2, self.mouse-x, self.mouse-y); } }
-        }
-        minimize-button := Rectangle {
-            x: parent.width - 92px;
-            width: 46px;
-            height: parent.height;
-            background: minimize-touch.pressed ? #c7c7c7
-                      : minimize-touch.has-hover ? #e5e5e5
-                                                 : transparent;
-            accessible-role: button;
-            accessible-label: UiStrings.window-minimize;
-            accessible-action-default => { minimize-touch.clicked(); }
-            Text {
-                text: FontAwesomeIcons.minus;
-                color: #202124;
-                font-family: "Font Awesome 6 Free";
-                font-weight: 900;
-                font-size: 10px;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                accessible-role: none;
-            }
-            minimize-touch := TouchArea { clicked => { root.minimize-main-window(); } }
-        }
-        close-button := Rectangle {
-            x: parent.width - 46px;
-            width: 46px;
-            height: parent.height;
-            background: close-touch.pressed ? #b3251b
-                      : close-touch.has-hover ? #c42b1c
-                                              : transparent;
-            accessible-role: button;
-            accessible-label: UiStrings.window-close;
-            accessible-action-default => { close-touch.clicked(); }
-            Text {
-                text: FontAwesomeIcons.xmark;
-                color: close-touch.has-hover || close-touch.pressed ? white : #202124;
-                font-family: "Font Awesome 6 Free";
-                font-weight: 900;
-                font-size: 12px;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                accessible-role: none;
-            }
-            close-touch := TouchArea { clicked => { root.close-main-window(); } }
-        }
-        SurfaceSeparator {
-            y: parent.height - 1px;
-            height: 1px;
-            outline-color: UiSurface.separator;
-        }
-    }
 
     content-layer := Rectangle {
         x: 0px;
@@ -2405,6 +2241,17 @@ export component MainWindow inherits Window {
             private property <bool> online: root.host-presence == HostPresence.unused
                 ? root.signal-connected : root.host-presence == HostPresence.online;
             private property <bool> show-version: root.lan-mode || (self.online && !root.signal-tls-error);
+            private property <string> connection-status: root.lan-mode
+                ? (root.lan-message != "" ? LanStrings.error-message(root.lan-message)
+                    : root.lan-listener-error != "" ? (root.lan-listener-address == "" ? "" : root.lan-listener-address + " · ") + LanStrings.error-message(root.lan-listener-error)
+                    : root.lan-listening ? (root.ip-only-status == "" ? GalleryStrings.texts[97] : "")
+                    : root.lan-password-pending ? GalleryStrings.texts[98] : GalleryStrings.texts[99])
+                : root.signal-tls-error ? UiStrings.tls-error
+                : root.identity-rejected ? UiStrings.identity-rejected
+                : root.host-presence == HostPresence.checking ? UiStrings.signal-checking
+                : self.online ? UiStrings.signal-connected
+                : root.signal-reconnecting ? UiStrings.signal-reconnecting
+                : UiStrings.signal-disconnected;
             y: parent.height - 28px;
             height: 28px;
             background: white;
@@ -2427,13 +2274,9 @@ export component MainWindow inherits Window {
                     min-width: 0px;
                     horizontal-stretch: 1;
                     overflow: elide;
-                    text: (root.ip-only-status == "" ? "" : root.ip-only-status + " · ") + (root.lan-mode ? (root.lan-message != "" ? LanStrings.error-message(root.lan-message) : root.lan-listener-error != "" ? (root.lan-listener-address == "" ? "" : root.lan-listener-address + " · ") + LanStrings.error-message(root.lan-listener-error) : root.lan-listening ? GalleryStrings.texts[97] : root.lan-password-pending ? GalleryStrings.texts[98] : GalleryStrings.texts[99])
-                          : root.signal-tls-error ? UiStrings.tls-error
-                          : root.identity-rejected ? UiStrings.identity-rejected
-                          : root.host-presence == HostPresence.checking ? UiStrings.signal-checking
-                          : status-bar.online ? UiStrings.signal-connected
-                          : root.signal-reconnecting ? UiStrings.signal-reconnecting
-                          : UiStrings.signal-disconnected);
+                    text: root.ip-only-status == "" ? status-bar.connection-status
+                        : status-bar.connection-status == "" ? root.ip-only-status
+                        : root.ip-only-status + " · " + status-bar.connection-status;
                     color: WorkbenchStyle.muted;
                     font-size: 11px;
                     vertical-alignment: center;
@@ -3620,26 +3463,25 @@ export component MainWindow inherits Window {
                         }
                         SettingsGroup {
                             title: GalleryStrings.texts[116];
-                            rows: 6 + (proxy-row.stacked ? 1 : 0) + ((root.ip-only-draft || !root.can-change-ip-only) ? 2 : 0);
-                            SettingsToggleRow {
-                                label: GalleryStrings.texts[117];
-                                checked <=> root.ip-direct-enabled-draft;
-                                enabled: (!root.ip-only-draft && !root.ip-only-saved) || !root.ip-direct-enabled-draft;
+                            rows: 5 + (proxy-row.stacked ? 1 : 0) + (root.can-change-ip-only ? 0 : 2);
+                            SettingsRow {
+                                label: GalleryStrings.texts[257]; label-reserve: mode-select.width + 28px;
+                                mode-select := SettingsSelect {
+                                    x: parent.width - self.width - 12px; y: 4px; width: 180px;
+                                    accessible-label: GalleryStrings.texts[257]; enabled: root.network-mode-editable;
+                                    model: [GalleryStrings.texts[258], GalleryStrings.texts[247], GalleryStrings.texts[259]];
+                                    enabled-options: [!root.ip-only-saved || root.can-change-ip-only,
+                                        root.can-change-ip-only || root.ip-only-saved,
+                                        !root.ip-only-saved || root.can-change-ip-only];
+                                    current-index <=> root.network-mode-index;
+                                }
                             }
-                            SettingsToggleRow {
-                                label: GalleryStrings.texts[247];
-                                checked <=> root.ip-only-draft;
-                                enabled: root.can-change-ip-only && (root.ip-direct-enabled-draft || root.ip-only-saved);
-                                divider: !root.ip-only-draft && root.can-change-ip-only;
-                            }
-                            if root.ip-only-draft || !root.can-change-ip-only: Rectangle {
+                            if !root.can-change-ip-only: Rectangle {
                                 height: 72px;
                                 Text {
                                     x: 12px; width: parent.width - 24px; height: 70px;
                                     color: WorkbenchStyle.muted; font-size: 11px; wrap: word-wrap;
-                                    text: !root.can-change-ip-only ? GalleryStrings.texts[249]
-                                        : root.service-autostart-platform ? GalleryStrings.texts[248] + "\n" + GalleryStrings.texts[250]
-                                        : GalleryStrings.texts[248];
+                                    text: GalleryStrings.texts[249];
                                 }
                             }
                             SettingsToggleRow {
@@ -3691,7 +3533,7 @@ export component MainWindow inherits Window {
                         }
                         SettingsGroup {
                             title: GalleryStrings.texts[120];
-                            rows: 6 + (root.privacy-setting-available ? 1 : 0) + (root.mute-local-audio-available ? 1 : 0)
+                            rows: 6 + (root.privacy-mode-options.length > 0 ? 1 : 0) + (root.mute-local-audio-available ? 1 : 0)
                                 + (root.vb-cable-setup-visible ? 1 : 0)
                                 + (root.mac-permission-settings-visible ? 1 : 0)
                                 + (root.portable-service-settings-visible ? 1 : 0);
@@ -3714,7 +3556,7 @@ export component MainWindow inherits Window {
                                 }
                             }
                             SettingsToggleRow { label: UiStrings.privacy-on-connect; checked <=> root.privacy-on-connect-enabled; enabled: root.privacy-setting-available; }
-                            if root.privacy-setting-available: SettingsRow {
+                            if root.privacy-mode-options.length > 0: SettingsRow {
                                 label: UiStrings.privacy-mode;
                                 label-reserve: privacy-select.width + 28px;
                                 privacy-select := SettingsSelect {
@@ -4596,17 +4438,15 @@ export component MainWindow inherits Window {
         z: 250;
     }
 
-    if root.custom-titlebar: FlatSurface {
+    if root.custom-titlebar && !root.gallery-fullscreen: FlatSurface {
         x: 0px;
         y: 0px;
         width: root.width;
         height: root.height;
         background: transparent;
         outline-color: UiSurface.edge;
-        border-radius:
-            root.wayland-titlebar ? root.wayland-corner-radius : 0px;
+        border-radius: window-surface.border-radius;
         z: 200;
-    }
     }
     // Each explicit validation failure opens one modal, without a focus loop.
     if root.lan-access-warning != "": Rectangle {
@@ -4682,5 +4522,5 @@ export component MainWindow inherits Window {
             }
         }
     }
-
+    }
 }
