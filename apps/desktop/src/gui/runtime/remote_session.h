@@ -30,6 +30,7 @@
 #include "features/gallery/preview_resolution.h"
 #include "features/input/macos_modifier_swap.h"
 #include "features/input/scroll_accumulator.h"
+#include "runtime/disconnect_lock_policy.h"
 #include "runtime/display_resolution_state.h"
 #include "runtime/display_window_frames.h"
 #include "runtime/legacy_display_input.h"
@@ -195,6 +196,13 @@ struct RemoteSession {
   }
   char remote_password_[7] = "";
   ConnectionAuthState connection_auth_;
+  // Owned by the UI thread. The immutable attempt ID also identifies its peer on retry.
+  uint64_t join_attempt_ = 0;
+  bool polling_join_ = false;
+  bool join_handed_off_ = false;
+  const char* join_error_ = nullptr;
+  std::chrono::steady_clock::time_point join_started_{};
+
   // Written by the decode callback thread and consumed by the UI thread.
   std::mutex video_frame_mutex_;
   std::shared_ptr<std::vector<unsigned char>> front_frame_;
@@ -233,6 +241,9 @@ struct RemoteSession {
   std::mutex remote_version_mutex_;
   MacosModifierSwap modifier_swap_;  // Protected by remote_version_mutex_.
   bool remote_host_info_received_ = false;
+  std::optional<bool> lock_on_disconnect_;
+  bool other_controllers_connected_ = false;
+  DisconnectLockRequest disconnect_lock_request_;
   bool display_windows_reported_ = false;
   bool wayland_share_ended_ = false;
   std::atomic<bool> relative_mouse_supported_{false};

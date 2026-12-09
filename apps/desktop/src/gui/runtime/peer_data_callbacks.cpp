@@ -234,7 +234,7 @@ void PeerEventHandler::OnReceiveDataBuffer(
         accepted = MiniRtcUpdateVideoSettings(
                        bound_peer, wire_id.data(), wire_id.size(),
                        static_cast<MiniRtcVideoQuality>(subscription->quality),
-                       subscription->frame_rate,
+                       subscription->fps == 15 ? 15 : subscription->frame_rate,
                        static_cast<MiniRtcVideoDegradationPreference>(
                            subscription->EncoderPreference())) == 0;
       if (accepted && (!previous || previous->max_bitrate_bps.value_or(0) !=
@@ -301,6 +301,19 @@ void PeerEventHandler::OnReceiveDataBuffer(
       LOG_WARN("Invalid cursor image packet");
     else
       LOG_ERROR("Failed to parse RemoteAction JSON payload");
+    return;
+  }
+
+  if (remote_action.type == ControlType::disconnect_lock_request) {
+    if (!viewer && source_id == runtime->control_data_label_)
+      runtime->QueueDisconnectLock(remote_id, handler, remote_action.lock_request_id);
+    return;
+  }
+  if (remote_action.type == ControlType::disconnect_lock_result) {
+    if (viewer && source_id == viewer->control_data_label_) {
+      std::lock_guard lock(viewer->remote_version_mutex_);
+      viewer->disconnect_lock_request_.Complete(remote_action.lock_request_id, remote_action.lock_accepted);
+    }
     return;
   }
 
@@ -411,11 +424,13 @@ void PeerEventHandler::OnReceiveDataBuffer(
         !runtime->IsAuthorizedController(remote_id))
       return;
     const auto& settings = remote_action.vs;
+    const auto preview = runtime->preview_subscriptions_.Get(remote_id);
     remote_action.vs.accepted =
         (settings.frame_rate <= 60 || ScreenCapturer::kSupportsHighFrameRate) &&
         MiniRtcUpdateVideoSettings(
             bound_peer, wire_id.data(), wire_id.size(),
-            static_cast<MiniRtcVideoQuality>(settings.quality), settings.frame_rate,
+            static_cast<MiniRtcVideoQuality>(settings.quality),
+            preview && preview->fps == 15 ? 15 : settings.frame_rate,
             static_cast<MiniRtcVideoDegradationPreference>(settings.preference)) == 0;
     if (remote_action.vs.accepted)
       runtime->preview_subscriptions_.SetVideoFrameRate(remote_id, settings.frame_rate);
@@ -577,6 +592,8 @@ void PeerEventHandler::OnReceiveDataBuffer(
       if (props && source_id == props->control_data_label_) {
         std::lock_guard lock(props->remote_version_mutex_);
         props->remote_host_info_received_ = true;
+        props->lock_on_disconnect_ = remote_action.lock_on_disconnect;
+        props->other_controllers_connected_ = remote_action.other_controllers_connected;
         props->wayland_share_ended_ = remote_action.i.wayland_share_ended;
         props->display_windows_supported_ = remote_action.i.supports_display_windows;
         props->display_input_supported_ = remote_action.i.supports_display_input;

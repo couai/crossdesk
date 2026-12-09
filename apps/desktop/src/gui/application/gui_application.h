@@ -70,6 +70,7 @@ private:
   void Tick();
   void UpdateTickInterval();
 #ifdef _WIN32
+  bool stop_service_on_tray_exit_ = false;
   void TickLocalHost();
   void FinishHostProxySave(uint64_t request, bool accepted);
   uint64_t host_proxy_save_request_ = 0;
@@ -181,6 +182,8 @@ private:
 #endif
   void ConnectFromUi(const std::string &remote_id);
   void DisconnectSession(const std::string &remote_id);
+  void RequestDisconnectLock(StreamView& view);
+  uint32_t next_disconnect_lock_request_ = 0;
   void CloseDisconnectedSessions();
   void ResetPointerMotion();
   bool PrepareSensitivityCapture(StreamView& view, VideoPoint local, bool pressed);

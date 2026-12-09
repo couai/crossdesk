@@ -409,6 +409,7 @@ class MobileSession {
       muted_=false; suspended_=false; controller_login_="C-"+login_.substr(0,login_.find('@'));
       control_context_=std::make_unique<Context>(Context{this,true,connection_});
       auto p=Parameters(true);
+      if (!direct && v.value("forceRelay", false)) p.turn_mode = MiniRtcTurnForceUdpTcp;
       controller_=direct ? MiniRtcCreatePeer(&p) : mobile_controller::CreateIdPeer(p, proxy_, full_proxy_);
       if (!direct) MiniRtcSetDiagnosticDirectory(controller_, (directory_ + "/diagnostics").c_str());
       connecting_=true; connection_started_=Clock::now();
@@ -532,6 +533,13 @@ class MobileSession {
         auto bytes=mobile_controller::VideoSettingsMessage(q,fps,pref,v.at("request").get<uint32_t>());
         if(MiniRtcSendReliableDataFrame(controller_,bytes.data(),bytes.size(),kControlStream)!=0)
           Event({{"type","settingsFailed"},{"request",v.at("request")}},true);
+      } else if (op=="disconnectLock") {
+        if (v.at("connection").get<uint64_t>() != connection_) return;
+        const auto request = v.at("request").get<uint32_t>();
+        const auto bytes = mobile_controller::DisconnectLockMessage(request);
+        if (bytes.empty() || MiniRtcSendReliableDataFrame(
+                controller_, bytes.data(), bytes.size(), kControlStream) != 0)
+          Event({{"type", "disconnectLockFailed"}, {"request", request}}, true);
       } else if (op=="displayResolution") {
         const auto request = v.at("request").get<int64_t>();
         if (request <= 0 || request > UINT32_MAX) return;

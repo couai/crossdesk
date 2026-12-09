@@ -74,6 +74,11 @@ export global StreamStrings {
     in-out property <string> fullscreen: "Fullscreen";
     in-out property <string> exit-fullscreen: "Exit fullscreen";
     in-out property <string> disconnect: "Disconnect";
+    in-out property <string> automatic-lock-description: "Locks when all controllers disconnect";
+    in-out property <string> lock-and-disconnect: "Lock and disconnect";
+    in-out property <string> other-controllers: "Other controllers are using this device";
+    in-out property <string> requesting-lock: "Requesting screen lock…";
+    in-out property <string> lock-unconfirmed: "Screen lock unconfirmed. You are still connected.";
     in-out property <string> confirm-disconnect: "Disconnect this session?";
     in-out property <string> disconnect-description: "The current remote session will end.";
     in-out property <string> cancel: "Cancel";
@@ -619,9 +624,7 @@ export component DisplayWindow inherits Window {
     in property <image> remote-cursor-image;
     in property <int> remote-cursor-hotspot-x;
     in property <int> remote-cursor-hotspot-y;
-    in property <float> remote-cursor-scale-factor: 1;
-    in property <int> remote-cursor-display-width;
-    in property <int> remote-cursor-display-height;
+    in property <float> remote-cursor-bitmap-scale: 1;
     in property <bool> native-cursor-active;
     in property <bool> native-cursor-transparent;
     private property <length> frame-scale: min(video.width / max(1, root.source-width),
@@ -640,10 +643,6 @@ export component DisplayWindow inherits Window {
     out property <NativeCursorFrame> remote-cursor-frame: {
         x: frame-left, y: video.y + frame-top, width: frame-width, height: frame-height,
     };
-    out property <float> remote-cursor-bitmap-scale: min(
-        frame-width / 1px / max(1, remote-cursor-display-width > 0 ? remote-cursor-display-width : source-width),
-        frame-height / 1px / max(1, remote-cursor-display-height > 0 ? remote-cursor-display-height : source-height))
-        / max(0.01, remote-cursor-scale-factor);
     callback native-cursor-changed();
     changed native-cursor-wants-transparent => { root.native-cursor-changed(); }
     changed native-cursor-wants-bitmap => { root.native-cursor-changed(); }
@@ -869,7 +868,7 @@ export component StreamWindow inherits Window {
     in property <bool> sensitivity-capture-active: false;
     callback pointer-left-video;
     out property <bool> remote-cursor-over-frame: cursor-bitmap.over-frame;
-    out property <float> remote-cursor-bitmap-scale: cursor-bitmap.bitmap-scale;
+    in property <float> remote-cursor-bitmap-scale: 1;
     out property <NativeCursorFrame> video-frame: {
         x: cursor-bitmap.frame-x, y: cursor-bitmap.frame-y,
         width: cursor-bitmap.frame-width, height: cursor-bitmap.frame-height,
@@ -901,9 +900,6 @@ export component StreamWindow inherits Window {
     in property <int> remote-cursor-hotspot-y;
     in property <int> remote-cursor-frame-width;
     in property <int> remote-cursor-frame-height;
-    in property <int> remote-cursor-display-width;
-    in property <int> remote-cursor-display-height;
-    in property <float> remote-cursor-scale-factor: 1.0;
     out property <length> remote-cursor-draw-x: cursor-bitmap.x;
     out property <length> remote-cursor-draw-y: cursor-bitmap.y;
     out property <length> remote-cursor-draw-width: cursor-bitmap.width;
@@ -1030,6 +1026,17 @@ export component StreamWindow inherits Window {
     callback toggle-stats;
     callback toggle-fullscreen;
     callback disconnect;
+    callback lock-and-disconnect;
+    in property <bool> automatic-disconnect-lock;
+    in property <bool> manual-disconnect-lock;
+    in property <bool> other-controllers-connected;
+    in property <bool> disconnect-lock-pending;
+    in-out property <bool> disconnect-lock-failed;
+    public function open-disconnect-menu() {
+        root.video-menu-open = false;
+        root.control-expanded = true;
+        root.disconnect-menu-open = true;
+    }
     callback stream-title-drag(int, length, length);
     callback minimize-stream-window;
     callback toggle-maximize-stream-window;
@@ -1100,7 +1107,14 @@ export component StreamWindow inherits Window {
     private property <length> video-menu-x: min(max(4px, control.x + video-button.x), video.width - root.video-menu-width - 4px);
     private property <length> video-menu-y: root.control-panel-y(root.video-menu-height);
     private property <bool> disconnect-menu-open: false;
-    private property <length> disconnect-menu-width: min(220px, video.width - 8px);
+    changed disconnect-menu-open => {
+        if root.disconnect-menu-open || (root.window-active && !root.modal-visible && !root.video-menu-open) {
+            input-focus-timer.running = true;
+            input-focus-timer.restart();
+        }
+    }
+    private property <length> disconnect-menu-width:
+        min(max(296px, disconnect-actions.preferred-width + 28px), video.width - 8px);
     private property <length> disconnect-menu-height:
         disconnect-actions.y + disconnect-actions.height + 12px;
     private property <length> disconnect-menu-x: min(max(4px,
@@ -1205,7 +1219,8 @@ export component StreamWindow inherits Window {
         running: false;
         triggered => {
             self.running = false;
-            if !root.session-unlock-prompt { input-focus.focus(); }
+            if root.disconnect-menu-open { cancel-disconnect.focus(); }
+            else if !root.session-unlock-prompt { input-focus.focus(); }
         }
     }
     private property <bool> control-tooltip-visible: false;
@@ -1689,24 +1704,15 @@ export component StreamWindow inherits Window {
                     && self.within-frame(self.cursor-x, self.cursor-y);
                 out property <bool> suppressed: self.over-frame && root.remote-cursor-suppressed;
                 out property <bool> adjusted-pointer: self.over-frame && RemoteCursor.adjusted;
-                private property <float> effective-display-width: root.remote-cursor-display-width > 0
-                    ? root.remote-cursor-display-width
-                    : root.remote-cursor-frame-width;
-                private property <float> effective-display-height: root.remote-cursor-display-height > 0
-                    ? root.remote-cursor-display-height
-                    : root.remote-cursor-frame-height;
-                private property <float> render-scale: min(self.frame-width / 1px / max(1, self.effective-display-width),
-                    self.frame-height / 1px / max(1, self.effective-display-height));
-                out property <float> bitmap-scale: self.render-scale / max(0.01, root.remote-cursor-scale-factor);
                 source: root.remote-cursor-image;
                 visible: self.over-frame && root.use-remote-cursor && root.remote-cursor-use-bitmap
                     && !self.suppressed && (root.sensitivity-capture-active
                         || (!root.native-cursor-active && (!root.native-cursor-supported
                             || (self.adjusted-pointer && root.native-cursor-transparent))));
-                x: self.cursor-x - root.remote-cursor-hotspot-x * self.bitmap-scale * 1px;
-                y: self.cursor-y - root.remote-cursor-hotspot-y * self.bitmap-scale * 1px;
-                width: root.remote-cursor-image-width * self.bitmap-scale * 1px;
-                height: root.remote-cursor-image-height * self.bitmap-scale * 1px;
+                x: self.cursor-x - root.remote-cursor-hotspot-x * root.remote-cursor-bitmap-scale * 1px;
+                y: self.cursor-y - root.remote-cursor-hotspot-y * root.remote-cursor-bitmap-scale * 1px;
+                width: root.remote-cursor-image-width * root.remote-cursor-bitmap-scale * 1px;
+                height: root.remote-cursor-image-height * root.remote-cursor-bitmap-scale * 1px;
                 image-fit: fill;
                 z: 16;
             }
@@ -1716,7 +1722,7 @@ export component StreamWindow inherits Window {
                 && root.has-frame && !root.modal-visible: StreamCursorSprite {
                 x: cursor-bitmap.frame-x; y: cursor-bitmap.frame-y;
                 width: cursor-bitmap.frame-width; height: cursor-bitmap.frame-height;
-                bitmap: root.remote-cursor-image; bitmap-scale: cursor-bitmap.bitmap-scale;
+                bitmap: root.remote-cursor-image; bitmap-scale: root.remote-cursor-bitmap-scale;
                 hotspot-x: root.remote-cursor-hotspot-x; hotspot-y: root.remote-cursor-hotspot-y;
                 pointer-x: root.host-cursor.x * self.width; pointer-y: root.host-cursor.y * self.height;
                 shape: root.remote-cursor-shape; z: 16;
@@ -1934,6 +1940,7 @@ export component StreamWindow inherits Window {
                     clicked => {
                         let open = !root.disconnect-menu-open;
                         root.close-control-menus();
+                        if open { root.disconnect-lock-failed = false; }
                         root.disconnect-menu-open = open;
                     }
                 }
@@ -2312,48 +2319,58 @@ export component StreamWindow inherits Window {
                 x: root.disconnect-menu-x; y: root.disconnect-menu-y;
                 width: root.disconnect-menu-width; height: root.disconnect-menu-height;
                 z: 11;
-                TouchArea { mouse-cursor: default; scroll-event(event) => { accept } }
-                disconnect-title := Text {
-                    x: 12px; y: 12px; width: parent.width - 24px;
-                    height: max(20px, self.preferred-height);
-                    text: StreamStrings.confirm-disconnect;
-                    color: #30343b; font-size: 14px; font-weight: 600;
-                    vertical-alignment: center; wrap: word-wrap;
-                }
-                disconnect-message := Text {
-                    x: 12px; y: disconnect-title.y + disconnect-title.height + 4px;
-                    width: parent.width - 24px; height: max(18px, self.preferred-height);
-                    text: StreamStrings.disconnect-description;
-                    color: #667085; font-size: 12px; wrap: word-wrap;
-                }
-                disconnect-actions := HorizontalLayout {
-                    x: parent.width - self.width - 12px;
-                    y: disconnect-message.y + disconnect-message.height + 12px;
-                    width: 168px; height: 28px;
-                    spacing: 8px;
-                    SecondaryButton {
-                        width: 72px;
-                        height: 28px;
-                        text: StreamStrings.cancel;
-                        clicked => { root.close-control-menus(); }
-                    }
-                    Rectangle {
-                        width: 88px;
-                        background: confirm-disconnect-touch.pressed ? #912018
-                            : confirm-disconnect-touch.has-hover ? #b42318 : #d92d20;
-                        border-radius: UiRadius.control;
-                        Text {
-                            text: StreamStrings.disconnect;
-                            color: white; font-size: ImGuiFontStyle.body;
-                            horizontal-alignment: center; vertical-alignment: center;
+                FocusScope {
+                    key-released(event) => {
+                        if event.text == Key.Escape {
+                            if !root.disconnect-lock-pending { root.close-control-menus(); }
+                            return accept;
                         }
-                        confirm-disconnect-touch := TouchArea {
-                            mouse-cursor: MouseCursor.pointer;
-                            scroll-event(event) => { accept }
-                            clicked => {
-                                root.close-control-menus();
-                                root.disconnect();
-                            }
+                        return reject;
+                    }
+                    TouchArea { mouse-cursor: default; scroll-event(event) => { accept } }
+                    disconnect-title := Text {
+                        x: 14px; y: 12px; width: parent.width - 28px;
+                        height: max(20px, self.preferred-height);
+                        text: StreamStrings.confirm-disconnect;
+                        color: #30343b; font-size: 14px; font-weight: 600;
+                        vertical-alignment: center; wrap: word-wrap;
+                    }
+                    disconnect-message := Text {
+                        x: disconnect-title.x; y: disconnect-title.y + disconnect-title.height + 4px;
+                        width: disconnect-title.width; height: max(18px, self.preferred-height);
+                        text: root.disconnect-lock-pending ? StreamStrings.requesting-lock
+                            : root.disconnect-lock-failed ? StreamStrings.lock-unconfirmed
+                            : root.automatic-disconnect-lock ? StreamStrings.automatic-lock-description
+                            : root.manual-disconnect-lock && root.other-controllers-connected ? StreamStrings.other-controllers
+                            : StreamStrings.disconnect-description;
+                        color: root.disconnect-lock-failed ? #b42318 : #667085;
+                        font-size: 12px; wrap: word-wrap;
+                    }
+                    disconnect-actions := HorizontalLayout {
+                        x: disconnect-title.x; width: disconnect-title.width;
+                        y: disconnect-message.y + disconnect-message.height + 12px;
+                        height: 32px; spacing: 8px;
+                        cancel-disconnect := WorkbenchButton {
+                            width: max(root.manual-disconnect-lock ? 64px : 130px, self.preferred-width);
+                            height: parent.height;
+                            text: StreamStrings.cancel;
+                            enabled: !root.disconnect-lock-pending;
+                            clicked => { root.close-control-menus(); }
+                        }
+                        if root.manual-disconnect-lock: Rectangle { horizontal-stretch: 1; }
+                        WorkbenchButton {
+                            width: max(root.manual-disconnect-lock ? 80px : 130px, self.preferred-width);
+                            height: parent.height;
+                            text: StreamStrings.disconnect; destructive: true;
+                            enabled: !root.disconnect-lock-pending;
+                            clicked => { root.close-control-menus(); root.disconnect(); }
+                        }
+                        if root.manual-disconnect-lock: WorkbenchButton {
+                            width: max(100px, self.preferred-width); height: parent.height;
+                            icon: FontAwesomeIcons.lock; text: StreamStrings.lock-and-disconnect;
+                            destructive: true;
+                            enabled: !root.other-controllers-connected && !root.disconnect-lock-pending;
+                            clicked => { root.lock-and-disconnect(); }
                         }
                     }
                 }
