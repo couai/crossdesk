@@ -217,6 +217,7 @@ struct HostInfo {
   // Optional; legacy peers keep the original single-file transfer UI.
   bool supports_file_browser;
   bool supports_chunked_clipboard_text;
+  bool supports_clipboard_write_ack;
   bool supports_file_clipboard;
   int file_clipboard_version;
   // A controller advertises this after its cursor receiver is ready.
@@ -250,6 +251,7 @@ struct PrivacyStatus {
   char reason[256];
   // Monotonic event counter retained across status heartbeats and recovery.
   uint32_t local_unlock_revision;
+  bool physical_displays_off;
 };
 
 struct VideoSettings {
@@ -263,6 +265,7 @@ struct VideoSettings {
 struct VideoCodecStatus {
   char encoder[128];
   char hevc_timeout_stream[128];
+  char capture_method[64];
 };
 
 inline bool ValidVideoSettings(const VideoSettings& settings) {

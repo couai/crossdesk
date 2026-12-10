@@ -354,6 +354,7 @@ inline int ApplyStreamWindowStrings(
   strings.set_privacy_disable(Text(localization::privacy_disable[language]));
   strings.set_view_only(Text(localization::Literal("仅观看", language)));
   strings.set_enable_view_only(Text(localization::Literal("开启仅观看", language)));
+  strings.set_send_shortcut(Text(localization::send_shortcut[language]));
   strings.set_resume_control(Text(localization::Literal("恢复控制", language)));
   strings.set_settings(Text(localization::settings[language]));
   strings.set_game_mode(Text(localization::Literal("游戏模式", language)));
@@ -390,6 +391,7 @@ inline int ApplyStreamWindowStrings(
   strings.set_hide_stats(
       Text(localization::hide_net_traffic_stats[language]));
   strings.set_fullscreen(Text(localization::fullscreen[language]));
+  strings.set_fullscreen_window(Text(localization::Literal("全屏显示此窗口", language)));
   strings.set_exit_fullscreen(Text(localization::exit_fullscreen[language]));
   strings.set_disconnect(Text(localization::disconnect[language]));
   strings.set_confirm_disconnect(
@@ -420,6 +422,9 @@ inline int ApplyStreamWindowStrings(
       Text(localization::connection_mode[language]));
   strings.set_stats_local_endpoint(Text(localization::Literal("本端地址", language)));
   strings.set_stats_remote_endpoint(Text(localization::Literal("对端地址", language)));
+  strings.set_stats_controller(Text(localization::Literal("控制端", language)));
+  strings.set_stats_host(Text(localization::Literal("被控端", language)));
+  strings.set_stats_capture(Text(localization::Literal("采集方式", language)));
   strings.set_stats_encoder(Text(localization::remote_video_encoder[language]));
   strings.set_stats_decoder(Text(localization::local_video_decoder[language]));
   strings.set_stats_encryption(

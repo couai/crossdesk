@@ -60,14 +60,6 @@ class GuiRuntime : protected gui_detail::GuiState {
   using FileTransferState = gui_detail::FileTransferState;
   using RemoteSession = gui_detail::RemoteSession;
 
-  enum class RemoteUnlockState {
-    none,
-    service_unavailable,
-    lock_screen,
-    credential_ui,
-    secure_desktop,
-  };
-
   GuiRuntime();
   ~GuiRuntime();
 
@@ -92,6 +84,20 @@ class GuiRuntime : protected gui_detail::GuiState {
   std::unique_ptr<lan::SessionManager> lan_;
   std::string lan_error_, lan_expected_key_;
   bool lan_saved_password_ = false;
+
+  struct CloudInviteState {
+    std::mutex mutex;
+    TemporaryPassword active;
+    std::string device, host, request, action;
+    int port = 0;
+    uint64_t sequence = 0;
+    TemporaryPassword::Clock::time_point sent{};
+    TemporaryPassword::WallClock::time_point wall_sent{};
+    bool confirmed = false;
+    bool error = false;
+  } cloud_invite_;
+  std::atomic<bool> refresh_cloud_invite_{true};
+  void ReceiveCloudInvite(const nlohmann::json& message);
   std::shared_ptr<lan::Session> lan_connecting_;
   bool lan_stopping_ = false;
   bool stopping_ = false;
@@ -297,7 +303,6 @@ class GuiRuntime : protected gui_detail::GuiState {
   void ResetRemoteServiceStatus(RemoteSession& props);
   void ApplyRemoteServiceStatus(RemoteSession& props,
                                 const ServiceStatus& status);
-  RemoteUnlockState GetRemoteUnlockState(const RemoteSession& props) const;
 #if _WIN32
   void ResetLocalWindowsServiceState(bool clear_pending_sas);
   std::string WindowsInputStage() const {
@@ -334,6 +339,7 @@ class GuiRuntime : protected gui_detail::GuiState {
   // Set before initializing callbacks; immutable for the process lifetime.
   bool unattended_host_ = false;
   bool managed_host_frontend_ = false;
+  static HostPlatform ClientPlatform();
   nlohmann::json BuildHostInformation(bool advertise_trust = false,
       const std::vector<DisplayResolutionPreference>& preferences = {});
   void AnnounceHostCapabilities(const std::string& id);

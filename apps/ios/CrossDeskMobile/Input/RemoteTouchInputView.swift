@@ -90,6 +90,19 @@ enum RemoteVideoGeometry {
         return CGRect(origin: first, size: CGSize(width: last.x - first.x, height: last.y - first.y))
     }
 
+    private static func inputRowY(above top: CGFloat) -> CGFloat {
+        // Leave room for a line of text, even when the tap is just above the toolbar.
+        top - min(32, top / 2)
+    }
+
+    static func fittedKeyboardPanLimit(video: CGRect, coveredFrames: [CGRect]) -> CGFloat {
+        let top = coveredFrames.filter {
+            $0.maxY > video.minY && $0.maxX > video.minX && $0.minX < video.maxX
+        }.map(\.minY).min()
+        guard let top else { return 0 }
+        return max(0, video.maxY - inputRowY(above: top))
+    }
+
     static func keyboardLift(anchor: CGPoint, video: CGRect, surfaceSize: CGSize, coveredFrames: [CGRect]) -> CGFloat {
         let x = video.minX + anchor.x * video.width
         let y = video.minY + anchor.y * video.height
@@ -100,9 +113,10 @@ enum RemoteVideoGeometry {
             // hides all rows below its top, including rows beyond the screen edge.
             let spansWidth = frame.minX <= 1 && frame.maxX >= surfaceSize.width - 1
             let reachesBottom = frame.maxY >= surfaceSize.height - 1
+            let targetY = inputRowY(above: frame.minY)
             guard spansWidth || (frame.minX <= x && x <= frame.maxX),
-                  visibleY >= frame.minY, reachesBottom || visibleY <= frame.maxY else { continue }
-            visibleY = max(0, frame.minY - pointerInset)
+                  visibleY > targetY, reachesBottom || visibleY <= frame.maxY else { continue }
+            visibleY = targetY
         }
         return y - visibleY
     }
@@ -113,9 +127,10 @@ enum RemoteVideoGeometry {
     }
 }
 
-enum KeyboardViewportChange {
+enum KeyboardViewport {
     case holdLift(CGFloat)
-    case followInput
+    case followInput(CGPoint?)
+    case panAtFit(hiddenVideoFraction: CGFloat)
     case keepViewport
 }
 
@@ -123,11 +138,11 @@ struct RemoteTouchInputView: UIViewRepresentable {
     let mouseInput: RemoteMouseInput
     let keyboardGeometry: RemoteKeyboardGeometry?
     let keyboardLift: CGFloat
-    let keyboardViewportChanged: ((KeyboardViewportChange) -> Void)?
+    let fittedKeyboardPanLimit: CGFloat
+    let keyboardViewportChanged: ((KeyboardViewport) -> Void)?
     let hardwareInputEnabled: Bool
     let captureKeyboard: Bool
     let sendKey: (UInt, Bool) -> Void
-    let sendLayoutText: ((Int, String) -> Bool)?
     let keyboardInputContext: RemoteKeyboardInputContext
     let videoSize: CGSize
     let viewOnly: Bool
@@ -160,12 +175,11 @@ struct RemoteTouchInputView: UIViewRepresentable {
             keyboardGeometry?.inputSurface = view
         }
         view.keyboardLift = keyboardLift
+        view.fittedKeyboardPanLimit = fittedKeyboardPanLimit
         view.keyboardViewportChanged = keyboardViewportChanged
         view.keyboard.send = sendKey
-        keyboardInputContext.hardwareSurface = view
-        view.hardwareEditor.applyEdit = sendLayoutText
-        view.configureHardwareInput(enabled: hardwareInputEnabled, captureKeyboard: captureKeyboard,
-                                    layoutText: sendLayoutText != nil)
+        keyboardInputContext.physicalKeyboard = view.keyboard
+        view.configureHardwareInput(enabled: hardwareInputEnabled, captureKeyboard: captureKeyboard)
         view.videoSize = videoSize
         view.viewOnly = viewOnly
         view.nativeTouch = nativeTouch
@@ -284,7 +298,8 @@ private final class FingerPinchGestureRecognizer: UIGestureRecognizer {
 final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
     weak var keyboardGeometry: RemoteKeyboardGeometry?
     var keyboardLift: CGFloat = 0
-    var keyboardViewportChanged: ((KeyboardViewportChange) -> Void)?
+    var fittedKeyboardPanLimit: CGFloat = 0
+    var keyboardViewportChanged: ((KeyboardViewport) -> Void)?
     private enum ViewportGesture { case pan, zoom }
     private var keyboardGesture: ViewportGesture?
     var mouseInput: RemoteMouseInput? {
@@ -313,6 +328,7 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
     var nativeTouch = false {
         didSet {
             if oldValue != nativeTouch { lastTap = nil }
+            if !oldValue && nativeTouch { cancelHeldDrag() }
             if oldValue && !nativeTouch { cancelContacts() }
         }
     }
@@ -364,21 +380,17 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
     }
 
     let keyboard = RemotePhysicalKeyboard()
-    let hardwareEditor = RemoteTextInputView()
-    private var useLayoutText = false
-    private var receivedHardwarePress = false
     private var hardwareEnabled = false
     private var keyboardEnabled = false
     private var hardwareDragActive = false
     private var lastHardwareLocation: CGPoint?
     private var gesturesInsideVideo: Set<ObjectIdentifier> = []
 
-    func configureHardwareInput(enabled: Bool, captureKeyboard: Bool, layoutText: Bool) {
+    func configureHardwareInput(enabled: Bool, captureKeyboard: Bool) {
         if hardwareEnabled && !enabled { resetHardwareInput() }
         hardwareEnabled = enabled
         let needsKeyboard = enabled && captureKeyboard
-        if keyboardEnabled != needsKeyboard || useLayoutText != layoutText {
-            useLayoutText = layoutText
+        if keyboardEnabled != needsKeyboard {
             keyboardEnabled = needsKeyboard
             updateKeyboardFocus()
         }
@@ -388,11 +400,9 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
 
     @objc private func updateKeyboardFocus() {
         if keyboardEnabled && window?.isKeyWindow == true {
-            let hasKeyboard = receivedHardwarePress || GCKeyboard.coalesced != nil
-            let target: UIView = useLayoutText && hasKeyboard ? hardwareEditor : self
-            if !target.isFirstResponder { target.becomeFirstResponder() }
-        } else if hardwareEditor.isFirstResponder {
-            hardwareEditor.resignFirstResponder()
+            // The surface forwards physical keys to the host IME. Only the
+            // explicitly opened system keyboard panel needs a text responder.
+            if !isFirstResponder { becomeFirstResponder() }
         } else if isFirstResponder {
             _ = resignFirstResponder()
         }
@@ -405,19 +415,13 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
     }
 
     @objc private func resetHardwareInput() {
+        cancelHeldDrag()
         cancelPencil()
         releaseKeyboard()
         releasePointer()
     }
 
-    @objc private func keyboardDisconnected() {
-        receivedHardwarePress = false
-        releaseKeyboard()
-        updateKeyboardFocus()
-    }
-
     @objc private func releaseKeyboard() {
-        hardwareEditor.finishInputContext()
         keyboard.releaseAll()
     }
 
@@ -449,22 +453,14 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
         updateKeyboardFocus()
     }
 
-    private func unhandledPresses(_ presses: Set<UIPress>, down: Bool, editor: Bool = false) -> Set<UIPress> {
-        guard keyboardEnabled, (editor ? hardwareEditor.isFirstResponder : isFirstResponder),
-              window?.isKeyWindow == true else { return presses }
+    private func unhandledPresses(_ presses: Set<UIPress>, down: Bool) -> Set<UIPress> {
+        guard keyboardEnabled, isFirstResponder, window?.isKeyWindow == true else { return presses }
         var remaining = presses
         // UIKit can deliver a chord in one set. Send modifiers first on press and last on release.
         for modifier in [down, !down] {
             for press in presses {
-                guard let key = press.key else { continue }
-                let usage = key.keyCode
-                guard (0xE0...0xE7).contains(usage.rawValue) == modifier else { continue }
-                if editor {
-                    if keyboard.usesLocalLayout(usage, flags: key.modifierFlags, characters: key.characters,
-                                                base: key.charactersIgnoringModifiers,
-                                                composing: hardwareEditor.markedTextRange != nil, down: down) { continue }
-                    if down && !modifier { hardwareEditor.finishInputContext() }
-                }
+                guard let usage = press.key?.keyCode,
+                      (0xE0...0xE7).contains(usage.rawValue) == modifier else { continue }
                 if keyboard.update(usage, down: down) { remaining.remove(press) }
             }
         }
@@ -472,15 +468,6 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
     }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        // UIKit can deliver the first press before GameController announces the keyboard.
-        if isFirstResponder && useLayoutText && presses.contains(where: { $0.key != nil }) {
-            receivedHardwarePress = true
-            updateKeyboardFocus()
-            if hardwareEditor.isFirstResponder {
-                hardwareEditor.pressesBegan(presses, with: event)
-                return
-            }
-        }
         let remaining = unhandledPresses(presses, down: true)
         if !remaining.isEmpty { super.pressesBegan(remaining, with: event) }
     }
@@ -602,8 +589,7 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
             relativeCursorPoint = lastRemoteCursorPoint ?? (0.5, 0.5)
             relativePanActive = false
             gesturesInsideVideo.removeAll()
-            heldDragPoint = nil
-            heldDragLastLocation = nil
+            cancelHeldDrag()
         }
     }
     var onMove: ((Float, Float) -> Void)?
@@ -626,6 +612,7 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
     private var relativePanActive = false
     private var heldDragPoint: (Float, Float)?
     private var heldDragLastLocation: CGPoint?
+    private var pendingAbsoluteHold: CGPoint?
     private var viewportScale: CGFloat = 1
     private var viewportOffset = CGSize.zero
     private var edgePanned = false
@@ -640,28 +627,13 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
         super.init(frame: frame)
         NotificationCenter.default.addObserver(self, selector: #selector(updateKeyboardFocus),
                                                name: .GCKeyboardDidConnect, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(keyboardDisconnected),
+        NotificationCenter.default.addObserver(self, selector: #selector(releaseKeyboard),
                                                name: .GCKeyboardDidDisconnect, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(releasePointer),
                                                name: .GCMouseDidDisconnect, object: nil)
         backgroundColor = .clear
         isMultipleTouchEnabled = true
         keyboardLayoutGuide.followsUndockedKeyboard = true
-        // A hardware-only text responder lets UIKit apply the selected layout and compose dead keys.
-        hardwareEditor.automaticallyFocus = false
-        hardwareEditor.inputView = UIView(frame: .zero)
-        hardwareEditor.autocorrectionType = .no
-        hardwareEditor.spellCheckingType = .no
-        hardwareEditor.isAccessibilityElement = false
-        hardwareEditor.filterHardwarePresses = { [weak self] presses, down in
-            self?.unhandledPresses(presses, down: down, editor: true) ?? presses
-        }
-        hardwareEditor.didResignHardwareFocus = { [weak self] in self?.releaseKeyboard() }
-        hardwareEditor.key = { [weak self] code in
-            self?.keyboard.send?(code, true)
-            self?.keyboard.send?(code, false)
-        }
-        addSubview(hardwareEditor)
 
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
         tap.delegate = self
@@ -822,6 +794,14 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
             gestureRevisions[ObjectIdentifier(recognizer)] == (mouseInput?.revision ?? 0)
     }
 
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
+        // Let a slightly unsteady absolute hold settle before starting a one-finger pan.
+        controlMode == .absolute && mouseInput?.hasVirtualButton != true &&
+            (gestureRecognizer as? UIPanGestureRecognizer)?.maximumNumberOfTouches == 1 &&
+            other is UILongPressGestureRecognizer && other.view === self
+    }
+
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         if (gestureRecognizer as? UITapGestureRecognizer)?.numberOfTouchesRequired != 1 { lastTap = nil }
         if gestureRecognizer is UITapGestureRecognizer || gestureRecognizer is UILongPressGestureRecognizer {
@@ -878,11 +858,19 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
         onMove?(point.0, point.1)
     }
 
+    private func cancelHeldDrag() {
+        if heldDragPoint != nil && pendingAbsoluteHold == nil {
+            mouseInput?.setGestureLeft(false)
+        }
+        pendingAbsoluteHold = nil
+        heldDragPoint = nil
+        heldDragLastLocation = nil
+    }
+
     @objc private func handleHeldDrag(_ recognizer: UILongPressGestureRecognizer) {
         guard allowsPointerGesture(recognizer) else {
             // A virtual button took ownership while the surface gesture was in flight.
-            heldDragPoint = nil
-            heldDragLastLocation = nil
+            cancelHeldDrag()
             return
         }
         if controlMode == .relative {
@@ -894,21 +882,34 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
         switch recognizer.state {
         case .began:
             guard let point = pointerPoint(for: location) else { return }
+            pendingAbsoluteHold = location
             heldDragPoint = point
             onMove?(point.0, point.1)
-            onLeftDown?(point.0, point.1)
-        case .changed:
-            guard heldDragPoint != nil else { return }
-            panForAbsolutePointer(at: location)
-            guard let point = pointerPoint(for: location, clampingToVideo: true) else { return }
-            heldDragPoint = point
-            onMove?(point.0, point.1)
-        case .ended, .cancelled, .failed:
+        case .changed, .ended:
             guard let lastPoint = heldDragPoint else { return }
-            let point = recognizer.state == .ended
-                ? pointerPoint(for: location, clampingToVideo: true) ?? lastPoint : lastPoint
-            onLeftUp?(point.0, point.1)
-            heldDragPoint = nil
+            if let start = pendingAbsoluteHold {
+                if hypot(location.x - start.x, location.y - start.y) <= recognizer.allowableMovement {
+                    if recognizer.state == .ended {
+                        pendingAbsoluteHold = nil
+                        heldDragPoint = nil
+                        onRightClick?(lastPoint.0, lastPoint.1)
+                    }
+                    return
+                }
+                pendingAbsoluteHold = nil
+                onLeftDown?(lastPoint.0, lastPoint.1)
+            }
+            if recognizer.state == .changed { panForAbsolutePointer(at: location) }
+            let point = pointerPoint(for: location, clampingToVideo: true) ?? lastPoint
+            if recognizer.state == .ended {
+                onLeftUp?(point.0, point.1)
+                heldDragPoint = nil
+            } else {
+                heldDragPoint = point
+                onMove?(point.0, point.1)
+            }
+        case .cancelled, .failed:
+            cancelHeldDrag()
         default:
             break
         }
@@ -978,17 +979,28 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
     @objc private func handleViewportPan(_ recognizer: UIPanGestureRecognizer) {
         defer { finishKeyboardGestureIfNeeded() }
         guard mouseInput?.hasVirtualButton != true,
-              viewportScale > 1.001,
+              viewportScale > 1.001 || fittedKeyboardPanLimit > 0,
               recognizer.state == .began || recognizer.state == .changed else {
             viewportPanActive = false
             return
         }
         if !viewportPanActive {
-            viewportPanActive = renderRect()?.contains(recognizer.location(in: self)) == true
+            // The only exposed part of the surface can be a letterbox margin.
+            viewportPanActive = fittedKeyboardPanLimit > 0 ||
+                renderRect()?.contains(recognizer.location(in: self)) == true
         }
         let translation = recognizer.translation(in: self)
         recognizer.setTranslation(.zero, in: self)
         guard viewportPanActive, translation != .zero else { return }
+        if fittedKeyboardPanLimit > 0 {
+            let lift = min(max(keyboardLift - translation.y, 0), fittedKeyboardPanLimit)
+            guard lift != keyboardLift, let video = baseRenderRect(), video.height > 0 else { return }
+            keyboardLift = lift
+            // Track the chosen video row as the IME changes height or the device rotates.
+            let hiddenFraction = (fittedKeyboardPanLimit - lift) / video.height
+            keyboardViewportChanged?(.panAtFit(hiddenVideoFraction: hiddenFraction))
+            return
+        }
         let tip = virtualTipOnSurface
         beginKeyboardGesture(.pan)
         let proposedOffset = CGSize(width: viewportOffset.width + translation.x,
@@ -1259,7 +1271,7 @@ final class RemoteTouchSurface: UIView, UIGestureRecognizerDelegate {
         guard lastPinchFocus == nil, !viewportPanActive, let gesture = keyboardGesture else { return }
         keyboardGesture = nil
         if gesture == .zoom {
-            keyboardViewportChanged?(.followInput)
+            keyboardViewportChanged?(.followInput(mouseInput?.lastPrimaryInput))
         } else {
             takeOverKeyboardViewport()
         }

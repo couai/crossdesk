@@ -20,6 +20,7 @@ const mousePointerLift: number = 24;
 const cursorGlyphSize: number = 15 * 48 / 21.5;
 const orbSize: number = 54;
 const orbDragThreshold: number = 10;
+const deleteTrackingSlop: number = 8;
 const editGameControlsId: number = 14;
 @Component
 export struct MobileRemoteView {
@@ -600,8 +601,9 @@ export struct MobileRemoteView {
     if (event.type === TouchType.Cancel) { this.stopDeleteRepeat(); return; }
     const finger = event.changedTouches.find((touch: TouchObject) => touch.id === this.deletePointer);
     if (!finger) return;
-    if (event.type === TouchType.Up || finger.x < 0 || finger.y < 0 ||
-      finger.x >= Number(event.target.area.width) || finger.y >= Number(event.target.area.height)) {
+    if (event.type === TouchType.Up || finger.x < -deleteTrackingSlop || finger.y < -deleteTrackingSlop ||
+      finger.x >= Number(event.target.area.width) + deleteTrackingSlop ||
+      finger.y >= Number(event.target.area.height) + deleteTrackingSlop) {
       this.stopDeleteRepeat();
     }
   }
@@ -763,6 +765,9 @@ export struct MobileRemoteView {
               this.NetworkDetail(tr("连接方式"), this.controller?.network.mode(this.state.networkTime) ?? '—')
             }
             this.NetworkDetail(tr("媒体加密"), this.controller?.network.current(this.state.networkTime) === undefined ? '—' : this.controller?.network.report?.srtp ? tr("SRTP 已启用") : tr("未启用"), this.controller?.network.current(this.state.networkTime)?.srtp === true)
+            this.NetworkCodec(tr("控制端"), 'HarmonyOS / ' + (this.state.version || '—'))
+            this.NetworkCodec(tr("被控端"), this.controller?.hostSystem || '—')
+            this.NetworkCodec(tr("采集方式"), this.controller?.network.captureMethod || '—')
             this.NetworkCodec(tr("被控端编码器"), this.controller?.network.remoteEncoder || '—')
             this.NetworkCodec(tr("控制端解码器"), this.controller?.network.report?.decoder || '—')
           }

@@ -67,8 +67,7 @@ struct RemoteSessionView: View {
     @State private var shortcutManagerPlatform = "unknown"
     @State private var previousKeyboardMode: RemoteKeyboardMode = .computer
     @State private var keyboardInputVisible = false
-    @State private var keyboardAnchor: CGPoint?
-    @State private var keyboardGestureLift: CGFloat?
+    @State private var keyboardViewport: KeyboardViewport = .keepViewport
     @State private var keyboardMode: RemoteKeyboardMode = .system
     @State private var animateSystemKeyboardPresentation = true
     @State private var waitingForSystemKeyboard = false
@@ -133,14 +132,14 @@ struct RemoteSessionView: View {
                         mouseInput: mouseInput,
                         keyboardGeometry: keyboardInputVisible ? keyboardGeometry : nil,
                         keyboardLift: lift,
-                        keyboardViewportChanged: keyboardInputVisible ? updateKeyboardViewport : nil,
+                        fittedKeyboardPanLimit: fittedKeyboardPanLimit,
+                        keyboardViewportChanged: keyboardInputVisible ? { keyboardViewport = $0 } : nil,
                         hardwareInputEnabled: !session.viewOnly && session.isConnected && session.hasVideoFrame && scenePhase == .active
                             && !gameActive && !statusMenuVisible && !disconnectConfirmationVisible
                             && !showingFileImporter && !shortcutManagerVisible && !session.privacyScreen.unlockNotice
                             && session.remoteUpdateMessage == nil,
                         captureKeyboard: !keyboardInputVisible || keyboardMode != .system,
                         sendKey: session.sendKeyState,
-                        sendLayoutText: session.supportsTextInput ? session.sendSystemTextEdit : nil,
                         keyboardInputContext: systemKeyboardContext,
                         videoSize: session.displayGeometrySize,
                         viewOnly: session.viewOnly,
@@ -306,8 +305,7 @@ struct RemoteSessionView: View {
         .onValueChange(of: session.selectedDisplay) { _ in
             gameActive = false
             mouseInput.lastPrimaryInput = nil
-            keyboardAnchor = nil
-            keyboardGestureLift = nil
+            keyboardViewport = .keepViewport
             systemKeyboardContext.remoteFocusWillChange()
             mouseInput.releaseAll()
             mouseInput.position(x: 0.5, y: 0.5)
@@ -332,8 +330,7 @@ struct RemoteSessionView: View {
             if phase == .background { keyboardInputVisible = false }
         }
         .onValueChange(of: keyboardInputVisible) { visible in
-            keyboardGestureLift = nil
-            keyboardAnchor = visible ? mouseInput.lastPrimaryInput : nil
+            keyboardViewport = visible ? .followInput(mouseInput.lastPrimaryInput) : .keepViewport
             if !visible {
                 animateSystemKeyboardPresentation = true
                 waitingForSystemKeyboard = false
@@ -462,6 +459,7 @@ struct RemoteSessionView: View {
                 .shadow(color: .black.opacity(0.2), radius: 18, y: 7)
                 .padding(.vertical, 8)
                 .accessibilityAddTraits(.isModal)
+                .environment(\.colorScheme, .light)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
@@ -652,27 +650,33 @@ struct RemoteSessionView: View {
         hypot(translation.width, translation.height) >= 10
     }
 
-    private var keyboardLift: CGFloat {
-        guard keyboardInputVisible, !session.preferences.fixedPicture else { return 0 }
-        if let keyboardGestureLift { return keyboardGestureLift }
-        guard let keyboardAnchor, !keyboardGeometry.coveredFrames.isEmpty,
-              let rect = RemoteVideoGeometry.transformedRect(containerSize: surfaceFrame.size,
-                  videoSize: session.displayGeometrySize, scale: viewport.scale, offset: viewport.offset)
-        else { return 0 }
-        return RemoteVideoGeometry.keyboardLift(anchor: keyboardAnchor, video: rect,
-            surfaceSize: surfaceFrame.size, coveredFrames: keyboardGeometry.coveredFrames)
+    private var viewportVideoRect: CGRect? {
+        RemoteVideoGeometry.transformedRect(containerSize: surfaceFrame.size,
+            videoSize: session.displayGeometrySize, scale: viewport.scale, offset: viewport.offset)
     }
 
-    private func updateKeyboardViewport(_ change: KeyboardViewportChange) {
-        switch change {
-        case .holdLift(let lift):
-            keyboardGestureLift = lift
-        case .followInput:
-            keyboardAnchor = mouseInput.lastPrimaryInput
-            keyboardGestureLift = nil
-        case .keepViewport:
-            keyboardAnchor = nil
-            keyboardGestureLift = nil
+    private var fittedKeyboardPanLimit: CGFloat {
+        guard keyboardInputVisible, viewport.scale == 1, let rect = viewportVideoRect else { return 0 }
+        return RemoteVideoGeometry.fittedKeyboardPanLimit(video: rect, coveredFrames: keyboardGeometry.coveredFrames)
+    }
+
+    private var keyboardLift: CGFloat {
+        guard keyboardInputVisible else { return 0 }
+        switch keyboardViewport {
+        case .keepViewport: return 0
+        case .holdLift(let lift): return lift
+        case .panAtFit(let hiddenVideoFraction):
+            guard let rect = viewportVideoRect else { return 0 }
+            return max(0, fittedKeyboardPanLimit - hiddenVideoFraction * rect.height)
+        case .followInput(let anchor):
+            // Native touch sends all finger gestures to the host, including three-finger pans.
+            guard !session.preferences.fixedPicture || (session.nativeTouchEnabled && keyboardMode == .system),
+                  !keyboardGeometry.coveredFrames.isEmpty, let rect = viewportVideoRect else { return 0 }
+            // A host app may already have focus before the first tap. At fit scale its
+            // bottom row is reachable without jumping to a different part of a zoomed desktop.
+            guard anchor != nil || viewport.scale == 1 else { return 0 }
+            return RemoteVideoGeometry.keyboardLift(anchor: anchor ?? CGPoint(x: 0.5, y: 1), video: rect,
+                surfaceSize: surfaceFrame.size, coveredFrames: keyboardGeometry.coveredFrames)
         }
     }
 
@@ -694,9 +698,7 @@ struct RemoteSessionView: View {
 
     private func virtualMouseLayout(keyboardLift: CGFloat) -> VirtualMouseLayout? {
         guard !session.viewOnly, !gameActive, session.preferences.virtualMouseVisible, session.hasVideoFrame,
-              !controlsFrame.isEmpty,
-              let rect = RemoteVideoGeometry.transformedRect(containerSize: surfaceFrame.size,
-                    videoSize: session.displayGeometrySize, scale: viewport.scale, offset: viewport.offset)
+              !controlsFrame.isEmpty, let rect = viewportVideoRect
         else { return nil }
         // Controls respect the safe area. The video can extend under the system bars.
         let surface = surfaceFrame.offsetBy(dx: -controlsFrame.minX, dy: -controlsFrame.minY)
@@ -916,12 +918,13 @@ private struct RemoteKeyboardKeyCap: View {
     }
 }
 
-/// Tracks the original finger until it lifts or leaves the key. The SwiftUI
+/// Allows slight drift past the key edge while tracking the original finger. The SwiftUI
 /// button underneath remains the single-press action for accessibility.
 private struct RemoteDeleteKeyTouch: UIViewRepresentable {
     let changed: (Bool) -> Void
 
     final class Surface: UIControl {
+        private let trackingSlop: CGFloat = 8
         var changed: ((Bool) -> Void)?
         private var pressed = false
 
@@ -933,7 +936,8 @@ private struct RemoteDeleteKeyTouch: UIViewRepresentable {
         }
 
         override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
-            if bounds.contains(touch.location(in: self)) { return true }
+            let trackingBounds = bounds.insetBy(dx: -trackingSlop, dy: -trackingSlop)
+            if trackingBounds.contains(touch.location(in: self)) { return true }
             finishPress()
             return false
         }
@@ -1291,7 +1295,7 @@ private struct RemoteComputerKeyboard: View {
         case let .stroke(keyCode):
             inputContext.remoteFocusWillChange()
             if session.supportsTextInput && !session.preferences.gameMode && activeModifiers.isSubset(of: [0x10]),
-               inputContext.hardwareSurface?.keyboard.shortcutHeld != true,
+               inputContext.physicalKeyboard?.shortcutHeld != true,
                let text = key.character(shift: activeModifiers.contains(0x10)) {
                 _ = session.sendSystemTextEdit(deleting: 0, inserting: text)
             } else {
@@ -1647,6 +1651,7 @@ private struct FloatingSessionMenu: View {
             FloatingVideoSettings(session: session)
         } else if page == .networkStats {
             FloatingNetworkStatistics(snapshot: displayedNetworkSnapshot,
+                                      platform: session.remotePlatform, version: session.remoteAppVersion,
                                       frameSize: displayedFrameSize,
                                       endpointsExpanded: $endpointsExpanded)
         } else {
@@ -1848,6 +1853,9 @@ private struct ScrollingCodecName: View {
 
 private struct FloatingNetworkStatistics: View {
     let snapshot: RemoteNetworkSnapshot
+    let platform: RemoteHostPlatform
+    let version: String
+    private static let localVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
     let frameSize: CGSize
     @Binding var endpointsExpanded: Bool
 
@@ -1905,12 +1913,20 @@ private struct FloatingNetworkStatistics: View {
                     }
                 }
                 .accessibilityElement(children: .combine)
+                codec(NSLocalizedString("控制端", comment: ""), value: "iOS / " + Self.localVersion)
+                codec(NSLocalizedString("被控端", comment: ""), value: hostSystem)
+                codec(NSLocalizedString("采集方式", comment: ""), value: snapshot.captureMethod)
                 codec(NSLocalizedString("被控端编码器", comment: ""), value: snapshot.remoteVideoEncoder)
                 codec(NSLocalizedString("控制端解码器", comment: ""), value: snapshot.localVideoDecoder)
             }
             .font(.caption.monospacedDigit())
         }
         .padding(.vertical, 2)
+    }
+
+    private var hostSystem: String {
+        if platform == .unknown && version.isEmpty { return "—" }
+        return (platform == .unknown ? "—" : platform.displayName) + " / " + (version.isEmpty ? "—" : version)
     }
 
     private var resolution: String {
