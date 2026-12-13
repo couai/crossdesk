@@ -140,6 +140,13 @@
     <string name="text_5440f7424f2865bf" formatted="false">"Données"</string>
     <string name="text_94244f41d0a41378" formatted="false">"L\'enregistrement du fichier a échoué, veuillez réessayer"</string>
     <string name="text_2553a785fef2a405" formatted="false">"Fichier enregistré"</string>
+    <string name="text_f3c32e652f6592d1" formatted="false">"Transferts de fichiers"</string>
+    <string name="text_f35129ee041021b1" formatted="false">"En attente"</string>
+    <string name="text_f28461bb49c85647" formatted="false">"Terminé"</string>
+    <string name="text_28384d7afd2e4fa6" formatted="false">"Échec"</string>
+    <string name="text_6bdb4435095e5d28" formatted="false">"Enregistrement…"</string>
+    <string name="text_98bf23eaa25755d3" formatted="false">"Traités : {0}/{1}"</string>
+    <string name="text_7a8c946f6070b30c" formatted="false">"Échecs : {0}"</string>
     <string name="text_d573b3f9a810ea04" formatted="false">"La sélection de fichier a expiré et la session s\'est terminée"</string>
     <string name="text_985a5c380be49f4f" formatted="false">"Le texte dépasse 128 Ko"</string>
     <string name="text_f33ac04eece6a6a6" formatted="false">"Déconnecter"</string>
@@ -235,6 +242,7 @@
     <string name="text_dffd0c12b8f27247" formatted="false">"Souris virtuelle"</string>
     <string name="text_f19f31f1b0abe41d" formatted="false">"Fixer le pointeur de la souris virtuelle"</string>
     <string name="text_0650ffea68a34cf3" formatted="false">"Fixer le pointeur"</string>
+    <string name="text_2e567e3045bf92aa" formatted="false">"Inverser le défilement"</string>
     <string name="text_537f1d58c460e682" formatted="false">"Déplacer la souris virtuelle"</string>
     <string name="text_62c199f37bf95869" formatted="false">"L\'écran de confidentialité à distance a été déverrouillé à l\'aide du raccourci local. Verrouillez-le à nouveau pour restaurer la confidentialité et désactiver le déverrouillage des raccourcis locaux."</string>
     <string name="text_a569ce729c1d6e19" formatted="false">"La version contrôlée est trop basse, veuillez mettre à niveau vers la dernière version."</string>
@@ -431,11 +439,14 @@
     <string name="text_8d6b894fd86867bb" formatted="false">"Vérifiez le réseau local, la résolution locale et les autorisations réseau"</string>
     <string name="text_fda0e5d87bac4091" formatted="false">"Mode jeu"</string>
     <string name="text_75c4de70c1d973bd" formatted="false">"Quitter le mode jeu"</string>
+    <string name="text_c82836c9ca9b3b38" formatted="false">"Pour libérer la souris, appuyez sur Ctrl+Alt+Enter ou touchez le bouton flottant"</string>
+    <string name="text_8e12e4cc7831176f" formatted="false">"Impossible de capturer la souris pour le jeu"</string>
     <string name="text_c8f69c743398c634" formatted="false">"Modifier les commandes de jeu"</string>
     <string name="text_66dadd5c95cfa114" formatted="false">"Commandes de jeu"</string>
     <string name="text_a1d97a75d8ac35a1" formatted="false">"Profils de disposition"</string>
     <string name="text_4891f08cd3ff1895" formatted="false">"Dupliquer la disposition"</string>
     <string name="text_48952d45d053879f" formatted="false">"Ajouter un bouton"</string>
+    <string name="text_d536afe77907ed12" formatted="false">"Déplacer la barre d’édition en haut ou en bas"</string>
     <string name="text_0d0cbac2eee54113" formatted="false">"Renommer"</string>
     <string name="text_1eab42ae106362d7" formatted="false">"Saisissez un nom court et unique"</string>
     <string name="text_ad676972388dd903" formatted="false">"Touchez pour sélectionner, pincez pour redimensionner, retouchez pour modifier"</string>

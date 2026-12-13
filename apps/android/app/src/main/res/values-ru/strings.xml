@@ -140,6 +140,13 @@
     <string name="text_5440f7424f2865bf" formatted="false">"Данные"</string>
     <string name="text_94244f41d0a41378" formatted="false">"Не удалось сохранить файл. Повторите попытку."</string>
     <string name="text_2553a785fef2a405" formatted="false">"Файл сохранен."</string>
+    <string name="text_f3c32e652f6592d1" formatted="false">"Передача файлов"</string>
+    <string name="text_f35129ee041021b1" formatted="false">"В очереди"</string>
+    <string name="text_f28461bb49c85647" formatted="false">"Завершено"</string>
+    <string name="text_28384d7afd2e4fa6" formatted="false">"Ошибка"</string>
+    <string name="text_6bdb4435095e5d28" formatted="false">"Сохранение…"</string>
+    <string name="text_98bf23eaa25755d3" formatted="false">"Обработано: {0}/{1}"</string>
+    <string name="text_7a8c946f6070b30c" formatted="false">"Не удалось: {0}"</string>
     <string name="text_d573b3f9a810ea04" formatted="false">"Тайм-аут выбора файла истек, сеанс завершен."</string>
     <string name="text_985a5c380be49f4f" formatted="false">"Размер текста превышает 128 КБ."</string>
     <string name="text_f33ac04eece6a6a6" formatted="false">"Отключить"</string>
@@ -235,6 +242,7 @@
     <string name="text_dffd0c12b8f27247" formatted="false">"Виртуальная мышь"</string>
     <string name="text_f19f31f1b0abe41d" formatted="false">"Закрепить указатель виртуальной мыши"</string>
     <string name="text_0650ffea68a34cf3" formatted="false">"Закрепить указатель"</string>
+    <string name="text_2e567e3045bf92aa" formatted="false">"Обратить прокрутку"</string>
     <string name="text_537f1d58c460e682" formatted="false">"Перетащить виртуальную мышь"</string>
     <string name="text_62c199f37bf95869" formatted="false">"Приватный экран отключён локальным сочетанием клавиш. Заблокируйте его снова, чтобы восстановить защиту и запретить локальную разблокировку."</string>
     <string name="text_a569ce729c1d6e19" formatted="false">"Управляемая версия слишком низкая, обновите ее до последней версии."</string>
@@ -431,11 +439,14 @@
     <string name="text_8d6b894fd86867bb" formatted="false">"Проверьте локальную сеть, разрешение локальных имён и права доступа"</string>
     <string name="text_fda0e5d87bac4091" formatted="false">"Игровой режим"</string>
     <string name="text_75c4de70c1d973bd" formatted="false">"Выйти из игрового режима"</string>
+    <string name="text_c82836c9ca9b3b38" formatted="false">"Чтобы освободить мышь, нажмите Ctrl+Alt+Enter или коснитесь плавающей кнопки"</string>
+    <string name="text_8e12e4cc7831176f" formatted="false">"Не удалось захватить мышь для игры"</string>
     <string name="text_c8f69c743398c634" formatted="false">"Настроить кнопки игры"</string>
     <string name="text_66dadd5c95cfa114" formatted="false">"Игровые кнопки"</string>
     <string name="text_a1d97a75d8ac35a1" formatted="false">"Профили раскладки"</string>
     <string name="text_4891f08cd3ff1895" formatted="false">"Создать копию раскладки"</string>
     <string name="text_48952d45d053879f" formatted="false">"Добавить кнопку"</string>
+    <string name="text_d536afe77907ed12" formatted="false">"Переместить панель редактирования вверх или вниз"</string>
     <string name="text_0d0cbac2eee54113" formatted="false">"Переименовать"</string>
     <string name="text_1eab42ae106362d7" formatted="false">"Укажите короткое уникальное имя"</string>
     <string name="text_ad676972388dd903" formatted="false">"Коснитесь для выбора, измените размер двумя пальцами, коснитесь ещё раз для редактирования"</string>

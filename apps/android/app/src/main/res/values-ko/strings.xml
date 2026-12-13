@@ -140,6 +140,13 @@
     <string name="text_5440f7424f2865bf" formatted="false">"데이터"</string>
     <string name="text_94244f41d0a41378" formatted="false">"파일 저장에 실패했습니다. 다시 시도해 주세요."</string>
     <string name="text_2553a785fef2a405" formatted="false">"파일이 저장되었습니다"</string>
+    <string name="text_f3c32e652f6592d1" formatted="false">"파일 전송"</string>
+    <string name="text_f35129ee041021b1" formatted="false">"전송 대기 중"</string>
+    <string name="text_f28461bb49c85647" formatted="false">"완료됨"</string>
+    <string name="text_28384d7afd2e4fa6" formatted="false">"실패"</string>
+    <string name="text_6bdb4435095e5d28" formatted="false">"저장 중…"</string>
+    <string name="text_98bf23eaa25755d3" formatted="false">"처리됨 {0}/{1}개"</string>
+    <string name="text_7a8c946f6070b30c" formatted="false">"실패 {0}개"</string>
     <string name="text_d573b3f9a810ea04" formatted="false">"파일 선택 시간이 초과되어 세션이 종료되었습니다."</string>
     <string name="text_985a5c380be49f4f" formatted="false">"텍스트가 128KB를 초과합니다."</string>
     <string name="text_f33ac04eece6a6a6" formatted="false">"연결 끊기"</string>
@@ -235,6 +242,7 @@
     <string name="text_dffd0c12b8f27247" formatted="false">"가상마우스"</string>
     <string name="text_f19f31f1b0abe41d" formatted="false">"가상 마우스 포인터 고정"</string>
     <string name="text_0650ffea68a34cf3" formatted="false">"포인터 고정"</string>
+    <string name="text_2e567e3045bf92aa" formatted="false">"스크롤 방향 반전"</string>
     <string name="text_537f1d58c460e682" formatted="false">"가상 마우스 드래그"</string>
     <string name="text_62c199f37bf95869" formatted="false">"로컬 단축키를 사용하여 원격 개인정보 보호 화면을 잠금 해제했습니다. 개인정보 보호를 복원하고 로컬 바로가기 잠금 해제를 비활성화하려면 다시 잠그세요."</string>
     <string name="text_a569ce729c1d6e19" formatted="false">"제어 버전이 너무 낮습니다. 최신 버전으로 업그레이드하세요."</string>
@@ -431,11 +439,14 @@
     <string name="text_8d6b894fd86867bb" formatted="false">"같은 LAN, 로컬 이름 확인 및 네트워크 권한을 확인하세요"</string>
     <string name="text_fda0e5d87bac4091" formatted="false">"게임 모드"</string>
     <string name="text_75c4de70c1d973bd" formatted="false">"게임 모드 종료"</string>
+    <string name="text_c82836c9ca9b3b38" formatted="false">"Ctrl+Alt+Enter를 누르거나 플로팅 버튼을 탭하면 마우스 캡처가 해제됩니다"</string>
+    <string name="text_8e12e4cc7831176f" formatted="false">"게임 마우스를 캡처할 수 없습니다"</string>
     <string name="text_c8f69c743398c634" formatted="false">"게임 버튼 편집"</string>
     <string name="text_66dadd5c95cfa114" formatted="false">"게임 버튼 설정"</string>
     <string name="text_a1d97a75d8ac35a1" formatted="false">"레이아웃 프로필"</string>
     <string name="text_4891f08cd3ff1895" formatted="false">"레이아웃 복제"</string>
     <string name="text_48952d45d053879f" formatted="false">"버튼 추가"</string>
+    <string name="text_d536afe77907ed12" formatted="false">"편집 도구 모음을 위아래로 이동"</string>
     <string name="text_0d0cbac2eee54113" formatted="false">"이름 변경"</string>
     <string name="text_1eab42ae106362d7" formatted="false">"짧고 중복되지 않는 이름을 입력하세요"</string>
     <string name="text_ad676972388dd903" formatted="false">"탭하여 선택하고 두 손가락으로 크기를 조절하세요. 다시 탭하면 편집합니다"</string>

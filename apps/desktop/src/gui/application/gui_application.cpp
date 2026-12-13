@@ -76,6 +76,7 @@
 #include "platform/windows/gui/folder_dialog.h"
 #include "platform/windows/gui/slint_backend.h"
 #include "platform/windows/gui/session_end_observer.h"
+#include "platform/windows/gui/stream_file_drop.h"
 #include "platform/windows/gui/stream_fullscreen.h"
 #include "platform/windows/gui/stream_titlebar.h"
 #include "platform/windows/gui/tray/win_tray.h"
@@ -87,6 +88,7 @@
 #include "platform/windows/service/interactive_desktop.h"
 #include "platform/windows/service/unattended_config.h"
 #elif defined(__APPLE__)
+#include "platform/macos/runtime_daemon.h"
 #include "platform/macos/gui/tray/mac_tray.h"
 #include "platform/macos/gui/video_frame_scheduler.h"
 #include "platform/macos/gui/metal_video_renderer.h"
@@ -131,6 +133,18 @@ namespace crossdesk {
 namespace {
 
 using namespace std::chrono_literals;
+
+std::optional<MouseFlag> PointerButtonFlag(int button, bool down) {
+  using Button = slint::PointerEventButton;
+  switch (static_cast<Button>(button)) {
+    case Button::Left: return down ? MouseFlag::left_down : MouseFlag::left_up;
+    case Button::Right: return down ? MouseFlag::right_down : MouseFlag::right_up;
+    case Button::Middle: return down ? MouseFlag::middle_down : MouseFlag::middle_up;
+    case Button::Back: return down ? MouseFlag::back_down : MouseFlag::back_up;
+    case Button::Forward: return down ? MouseFlag::forward_down : MouseFlag::forward_up;
+    default: return std::nullopt;  // Other has no unique physical button number.
+  }
+}
 
 void RequestDisplayKeyFrame(gui_detail::RemoteSession& session, int display) {
   {
@@ -1359,6 +1373,7 @@ struct GuiApplication::StreamView {
   int position_attempts = 2;
 #if defined(_WIN32)
   WindowsStreamFullscreen windows_fullscreen;
+  WindowsFileDrop windows_file_drop;
 #endif
 #if defined(__APPLE__)
   int chrome_attempts = 30;
@@ -1784,6 +1799,18 @@ int GuiApplication::Run(bool login_launch) {
     // than initializing a new identity or crashing with an uncaught exception.
     return -1;
   }
+#elif defined(__APPLE__)
+  if (!InitializeSettings()) {
+    // Retrying the same inaccessible identity directory would loop on login.
+    platform::MacRuntimeDaemon::Instance().Shutdown(false);
+    if (!login_launch) {
+      const auto message = localization::Literal(
+          "无法加载或保存设备身份。请检查以下目录及其读写权限，然后重新打开 CrossDesk。",
+          static_cast<int>(config_center_->GetLanguage())) + "\n\n" + cache_path_;
+      SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "CrossDesk", message.c_str(), nullptr);
+    }
+    return -1;
+  }
 #else
   if (!InitializeSettings()) return -1;
 #endif
@@ -1890,11 +1917,16 @@ void GuiApplication::InitializeLogger() { InitLogger(exec_log_path_); }
 bool GuiApplication::InitializeSettings() {
   try {
     settings_.Load();
+  } catch (const std::system_error& error) {
+    LOG_ERROR("Cannot initialize device identities in '{}': {} ({})",
+              cache_path_, error.what(), error.code().value());
+    return false;
   } catch (...) {
-    LOG_ERROR("Cannot read or initialize device identities. Existing credentials were preserved.");
+    LOG_ERROR("Cannot read or initialize device identities in '{}'. Existing credentials were preserved.",
+              cache_path_);
     return false;
   }
-  if (!settings_.UpgradeHistory()) return false;
+  settings_.UpgradeHistory();
   settings_.SelectHistoryServer();
   settings_.ApplyPreviewPreference();
   ReloadRecentConnections();
@@ -2038,11 +2070,16 @@ void GuiApplication::InitializeUi() {
     if (start_keyboard_capturer_ && focus_on_stream_window_)
       devices_.DrainCapturedKeyboardInput();
   });
-  devices_.SetKeyboardWakeup([weak = std::weak_ptr(drain_keyboard_)] {
+  auto wake_keyboard = [weak = std::weak_ptr(drain_keyboard_)] {
     slint::invoke_from_event_loop([weak] {
       if (const auto drain = weak.lock()) (*drain)();
     });
-  });
+  };
+#ifdef _WIN32
+  ui_->window_shortcut.SetKeyboardWakeup(std::move(wake_keyboard));
+#else
+  devices_.SetKeyboardWakeup(std::move(wake_keyboard));
+#endif
 #if defined(__linux__) && !defined(__OHOS__)
   // Headless sessions already report the corrections in the log.
   if (!HeadlessConsole::Instance().active() && !std::getenv("CROSSDESK_HEADLESS_ACTIVE"))
@@ -2386,9 +2423,6 @@ void GuiApplication::ResetSettingsUi(bool gallery_window) {
   main->set_immersive_fullscreen_available(true);
   main->set_immersive_fullscreen(config_center_->IsMacosImmersiveFullscreenEnabled());
 #endif
-  main->set_swap_macos_ctrl_cmd_available(MacosModifierSwap::kSupported);
-  main->set_swap_macos_ctrl_cmd(config_center_->IsSwapMacosCtrlCmd());
-  main->invoke_sync_swap_macos_ctrl_cmd(main->get_swap_macos_ctrl_cmd());
   main->set_lock_on_disconnect_enabled(config_center_->IsLockOnDisconnect());
   main->set_trusted_devices_only(config_center_->IsTrustedDevicesOnly());
 #if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
@@ -3225,14 +3259,6 @@ bool GuiApplication::SaveClipboardSyncSetting(bool enabled) {
   return true;
 }
 
-void GuiApplication::SyncMacosModifierSwapSetting() {
-  const bool saved = config_center_->IsSwapMacosCtrlCmd();
-  for (const auto& main : {ui_->main, ui_->wall})
-    main->invoke_sync_swap_macos_ctrl_cmd(saved);
-  for (auto& [_, view] : ui_->streams)
-    view.window->set_swap_macos_ctrl_cmd(saved);
-}
-
 void GuiApplication::BindStreamCallbacks(StreamView& view) {
   auto& stream = view.window;
   stream->set_session_unlock_can_save(unlock::VaultAvailable());
@@ -3341,6 +3367,37 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
     }
     if (mouse != old_mouse) ResetPointerMotion();
   });
+  stream->set_invert_wheel(config_center_->IsWheelInverted(view.session->device_preference_key_));
+  stream->on_save_invert_wheel([this, &view](bool inverted) {
+    const auto& device = view.session->device_preference_key_;
+    if (config_center_->SetWheelInverted(device, inverted) != 0) {
+      view.window->set_invert_wheel(config_center_->IsWheelInverted(device));
+      view.window->set_sensitivity_error(UiText(localization::Literal(
+          "保存失败，请重试", localization_language_index_)));
+      return;
+    }
+    for (auto& [_, other] : ui_->streams) {
+      if (other.session->device_preference_key_ != device) continue;
+      other.window->set_invert_wheel(inverted);
+      other.window->set_sensitivity_error("");
+    }
+  });
+#ifdef _WIN32
+  stream->set_global_keyboard_hook_visible(true);
+  stream->set_global_keyboard_hook(config_center_->IsGlobalKeyboardHookEnabled());
+  stream->on_save_global_keyboard_hook([this, &view](bool enabled) {
+    if (config_center_->SetGlobalKeyboardHook(enabled) != 0) {
+      view.window->set_global_keyboard_hook(config_center_->IsGlobalKeyboardHookEnabled());
+      view.window->set_sensitivity_error(UiText(localization::Literal(
+          "保存失败，请重试", localization_language_index_)));
+      return;
+    }
+    for (auto& [_, other] : ui_->streams) {
+      other.window->set_global_keyboard_hook(enabled);
+      other.window->set_sensitivity_error("");
+    }
+  });
+#endif
   stream->set_swap_macos_ctrl_cmd(config_center_->IsSwapMacosCtrlCmd());
   stream->on_save_swap_macos_ctrl_cmd([this, &view](bool enabled) {
     auto& window = view.window;
@@ -3353,7 +3410,8 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
       return;
     }
     window->set_sensitivity_error("");
-    SyncMacosModifierSwapSetting();
+    for (auto& [_, other] : ui_->streams)
+      other.window->set_swap_macos_ctrl_cmd(enabled);
   });
   stream->on_dismiss_remote_update([&view] {
     std::lock_guard lock(view.session->remote_version_mutex_);
@@ -3601,9 +3659,9 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
     int x, y;
     std::vector<std::string> paths;
   };
-  stream->window().on_file_dropped(
-      [this, window = slint::ComponentWeakHandle(stream), session = view.session,
-       pending = std::weak_ptr<DropBatch>{}](const slint::SharedString& path) mutable {
+  auto drop = [this, window = slint::ComponentWeakHandle(stream), session = view.session,
+               pending = std::weak_ptr<DropBatch>{}]
+      (std::optional<VideoPoint> position, std::vector<std::string> paths) mutable {
         const auto target = window.lock();
         if (!target || (*target)->get_modal_visible() || (*target)->get_fullscreen_transitioning() ||
             !session->stream_window_open_ || session->view_only_ ||
@@ -3611,7 +3669,7 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
             session->connection_status_ != MiniRtcConnectionConnected)
           return;
         const auto& stream = *target;
-        const auto local = FileDropPosition(stream->window());
+        const auto local = position ? position : FileDropPosition(stream->window());
         if (!local) return;
         const float y = local->y - stream->get_video_area_top();
         if (stream->invoke_is_local_control_area(local->x, y)) return;
@@ -3631,23 +3689,45 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
         // Winit delivers one event per path. Resolve the destination once for
         // all paths in this native drop, independent of later pointer motion.
         auto batch = pending.lock();
-        if (!batch || batch->x != screen_x || batch->y != screen_y) {
+        if (position || !batch || batch->x != screen_x || batch->y != screen_y) {
           batch = std::make_shared<DropBatch>(DropBatch{screen_x, screen_y, {}});
-          pending = batch;
-          slint::invoke_from_event_loop([this, window, session, batch, message] {
+          if (!position) pending = batch;
+          slint::invoke_from_event_loop([this, window, session, batch, message, position] {
             if (session->closing_ || session->view_only_ || !session->stream_window_open_ || !window.lock() ||
                 FindRemoteSession(session->remote_id_) != session) return;
+#ifdef _WIN32
+            if (position) {
+              const auto target = window.lock();
+              if (!target || !ConfirmWindowsFileDrop((*target)->window().win32_hwnd(),
+                      localization::Literal("发送到远端", localization_language_index_), batch->paths) ||
+                  session->closing_ || session->view_only_ || !session->stream_window_open_ ||
+                  session->connection_status_ != MiniRtcConnectionConnected ||
+                  FindRemoteSession(session->remote_id_) != session) return;
+            }
+#endif
             const auto error = [window, message] {
               slint::invoke_from_event_loop([window, message] {
                 if (const auto target = window.lock()) (*target)->invoke_show_drop_error(message);
               });
             };
             if (!transfers_.CopyToPoint(session->remote_id_, std::move(batch->paths),
-                                                  batch->x, batch->y, error)) error();
+                                        batch->x, batch->y, error)) error();
           });
         }
-        batch->paths.emplace_back(std::string(path));
-      });
+        for (auto& path : paths) batch->paths.emplace_back(std::move(path));
+      };
+  stream->window().on_file_dropped([drop](const slint::SharedString& path) mutable {
+    drop(std::nullopt, {std::string(path)});
+  });
+#ifdef _WIN32
+  view.windows_file_drop = [window = slint::ComponentWeakHandle(stream), drop]
+      (POINT point, std::vector<std::string> paths) mutable {
+    if (const auto target = window.lock()) {
+      const auto scale = (*target)->window().scale_factor();
+      if (scale > 0) drop(VideoPoint{point.x / scale, point.y / scale}, std::move(paths));
+    }
+  };
+#endif
 #endif
   stream->on_toggle_stats([&view] {
     view.session->net_traffic_stats_button_pressed_ =
@@ -4106,6 +4186,26 @@ void GuiApplication::Tick() {
   SyncStreamKeyboardFocus();
 #endif
   auto* focused_stream = focus_on_stream_window_ ? FindStreamView(controlled_remote_id_) : nullptr;
+#ifdef _WIN32
+  // Another window may receive the up after taking mouse capture without
+  // changing keyboard focus. Repair only buttons confirmed physically up.
+  using Button = slint::PointerEventButton;
+  const auto recover_release = [&](Button button, int vk) {
+    const int id = static_cast<int>(button);
+    if (!ui_->pressed_mouse_buttons.count(id) || GetCapture() ||
+        GetAsyncKeyState(vk) < 0 || !IsDesktopReceivingInput(GetThreadDesktop(GetCurrentThreadId())))
+      return;
+    const bool main_stream = focused_stream && ui_->input_display < 0;
+    FlushPointerMove();
+    ReleasePressedMouseButtons(main_stream && focused_stream->window->get_game_mouse_active(), id);
+    if (main_stream) focused_stream->window->invoke_set_remote_button(button, false);
+  };
+  if (!ui_->pressed_mouse_buttons.empty()) {
+    recover_release(Button::Right, GetSystemMetrics(SM_SWAPBUTTON) ? VK_LBUTTON : VK_RBUTTON);
+    recover_release(Button::Back, VK_XBUTTON1);
+    recover_release(Button::Forward, VK_XBUTTON2);
+  }
+#endif
   if (focused_stream) {
     UpdateStreamKeyboardCapture(*focused_stream);
 #ifndef __OHOS__
@@ -5488,6 +5588,16 @@ void GuiApplication::SetStreamKeyboardFocus(StreamView& view, bool focused, int 
   devices_.SetKeyboardCaptureFilter(target);
   if (display) display->on_keyboard_pointer_inside(target);
   else view.window->on_keyboard_pointer_inside(target);
+#ifdef _WIN32
+  // A repeat or release can reach Slint before the first native capture tick.
+  const auto inherited = [this](slint::SharedString text) {
+    if (keyboard_capturer_is_started_) return false;
+    const int key = SlintKeyToWindowsVk(std::string(text));
+    return !IsKeyboardModifier(key) && !keyboard_.HasWindowPress(key);
+  };
+  if (display) display->on_ignore_inherited_key(inherited);
+  else view.window->on_ignore_inherited_key(inherited);
+#endif
 #endif
   UpdateStreamKeyboardCapture(view);
 #if defined(__linux__) && !defined(__OHOS__)
@@ -6213,6 +6323,7 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
   stream->set_session_title(UiText(title));
 #if _WIN32
   ConfigureWindowsStreamTaskbar(stream->window().win32_hwnd());
+  ConfigureWindowsFileDrop(stream->window().win32_hwnd(), view.windows_file_drop);
   ConfigureWindowsWindowIcons(stream->window().win32_hwnd());
 #elif defined(__APPLE__)
   if (view.chrome_attempts > 0) {
@@ -7817,14 +7928,6 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
         localization::Literal("保存失败，请重试", localization_language_index_)));
     return false;
   }
-  if (main->get_swap_macos_ctrl_cmd_edited() &&
-      config_center_->SetSwapMacosCtrlCmd(main->get_swap_macos_ctrl_cmd()) != 0) {
-    if (wall_changed) previous_wall.Save(shared_wall_path);
-    main->set_settings_save_error(UiText(
-        localization::Literal("保存失败，请重试", localization_language_index_)));
-    return false;
-  }
-  SyncMacosModifierSwapSetting();
 #if defined(_WIN32) || defined(__APPLE__)
   const int mode_index = main->get_privacy_mode_index();
   const auto& modes = kPrivacyScreenModes;
@@ -8704,32 +8807,20 @@ void GuiApplication::SendPointerInput(int button, int kind, float x, float y,
 
   RemoteAction action{};
   action.type = ControlType::mouse;
+  action.m = {};
   action.m.x = point->x;
   action.m.y = point->y;
   action.m.relative = relative;
   action.mouse_display = relative ? -1 : ui_->PointerDisplay(*props);
-  // Slint enum order: Cancel=0, Down=1, Up=2, Move=3 and
-  // Other=0, Left=1, Right=2, Middle=3.
+  // Slint enum order: Cancel=0, Down=1, Up=2, Move=3.
   if (kind == 3) {
     action.m.flag = MouseFlag::move;
-  } else if (kind == 1) {
-    if (button == 1)
-      action.m.flag = MouseFlag::left_down;
-    else if (button == 2)
-      action.m.flag = MouseFlag::right_down;
-    else if (button == 3)
-      action.m.flag = MouseFlag::middle_down;
-    else
-      return;
-  } else if (kind == 2) {
-    if (button == 1)
-      action.m.flag = MouseFlag::left_up;
-    else if (button == 2)
-      action.m.flag = MouseFlag::right_up;
-    else if (button == 3)
-      action.m.flag = MouseFlag::middle_up;
-    else
-      return;
+  } else if (kind == 1 || kind == 2) {
+    const auto flag = PointerButtonFlag(button, kind == 1);
+    if (!flag) return;
+    if (kind == 1 && IsSideButton(*flag) && !props->side_buttons_supported_ &&
+        gallery_group_control_id_ != controlled_remote_id_) return;
+    action.m.flag = *flag;
   } else {
     return;
   }
@@ -9069,20 +9160,23 @@ void GuiApplication::ReleasePressedInput(bool preserve_local_ui) {
   }
 }
 
-void GuiApplication::ReleasePressedMouseButtons(bool relative) {
+void GuiApplication::ReleasePressedMouseButtons(bool relative, int only_button) {
   for (int button : ui_->pressed_mouse_buttons) {
+    if (only_button && button != only_button) continue;
     RemoteAction action{};
     action.type = ControlType::mouse;
+    action.m = {};
     action.m.relative = relative;
     action.mouse_display = ui_->pointer_display;
     action.m.x = ui_->pointer_x;
     action.m.y = ui_->pointer_y;
-    action.m.flag = button == 1   ? MouseFlag::left_up
-                    : button == 2 ? MouseFlag::right_up
-                                  : MouseFlag::middle_up;
+    const auto flag = PointerButtonFlag(button, false);
+    if (!flag) continue;
+    action.m.flag = *flag;
     SendRemoteInput(action);
   }
-  ui_->pressed_mouse_buttons.clear();
+  if (only_button) ui_->pressed_mouse_buttons.erase(only_button);
+  else ui_->pressed_mouse_buttons.clear();
 }
 
 void GuiApplication::ReleaseControl(bool preserve_local_ui) {

@@ -213,14 +213,6 @@ inline int ApplyMainWindowStrings(
   strings.set_auto_virtual_display(Text(localization::auto_virtual_display[language]));
   strings.set_immersive_fullscreen(Text(localization::immersive_fullscreen[language]));
   strings.set_immersive_fullscreen_hint(Text(localization::immersive_fullscreen_hint[language]));
-  strings.set_keyboard_settings(Text(localization::keyboard_settings[language]));
-#if defined(__APPLE__)
-  strings.set_swap_macos_ctrl_cmd(Text(localization::swap_remote_ctrl_cmd[language]));
-  strings.set_swap_macos_ctrl_cmd_hint(Text(localization::swap_remote_ctrl_cmd_hint[language]));
-#else
-  strings.set_swap_macos_ctrl_cmd(Text(localization::swap_macos_ctrl_cmd[language]));
-  strings.set_swap_macos_ctrl_cmd_hint(Text(localization::swap_macos_ctrl_cmd_hint[language]));
-#endif
 #if defined(_WIN32) || defined(__APPLE__)
   strings.set_privacy_mode(Text(localization::Literal("隐私屏模式", language)));
   std::vector<slint::SharedString> privacy_modes;
@@ -376,6 +368,8 @@ inline int ApplyStreamWindowStrings(
   strings.set_game_mode_exit_hint(Text(localization::Literal("按 Esc 退出游戏模式", language)));
   strings.set_mouse_sensitivity(Text(localization::mouse_sensitivity[language]));
   strings.set_wheel_sensitivity(Text(localization::wheel_sensitivity[language]));
+  strings.set_invert_wheel(Text(localization::invert_wheel[language]));
+  strings.set_global_keyboard_hook(Text(localization::Literal("转发系统快捷键（全局键盘钩子）", language)));
   strings.set_swap_macos_ctrl_cmd(Text(localization::stream_swap_ctrl_cmd[language]));
   strings.set_video_settings_unavailable(
       Text(localization::video_settings_unavailable[language]));

@@ -146,6 +146,13 @@ final class LocalizationKeys {
         IDS.put("数据", R.string.text_5440f7424f2865bf);
         IDS.put("文件保存失败，请重试", R.string.text_94244f41d0a41378);
         IDS.put("文件已保存", R.string.text_2553a785fef2a405);
+        IDS.put("文件传输", R.string.text_f3c32e652f6592d1);
+        IDS.put("等待发送", R.string.text_f35129ee041021b1);
+        IDS.put("已完成", R.string.text_f28461bb49c85647);
+        IDS.put("失败", R.string.text_28384d7afd2e4fa6);
+        IDS.put("正在保存…", R.string.text_6bdb4435095e5d28);
+        IDS.put("已处理 {0}/{1} 项", R.string.text_98bf23eaa25755d3);
+        IDS.put("{0} 项失败", R.string.text_7a8c946f6070b30c);
         IDS.put("文件选择已超时，会话已结束", R.string.text_d573b3f9a810ea04);
         IDS.put("文本超过 128 KB", R.string.text_985a5c380be49f4f);
         IDS.put("断开", R.string.text_f33ac04eece6a6a6);
@@ -241,6 +248,7 @@ final class LocalizationKeys {
         IDS.put("虚拟鼠标", R.string.text_dffd0c12b8f27247);
         IDS.put("固定虚拟鼠标指针", R.string.text_f19f31f1b0abe41d);
         IDS.put("固定指针", R.string.text_0650ffea68a34cf3);
+        IDS.put("翻转滚轮方向", R.string.text_2e567e3045bf92aa);
         IDS.put("拖动虚拟鼠标", R.string.text_537f1d58c460e682);
         IDS.put("被控端已通过组合键解除隐私屏。点击“锁定”将重新开启隐私屏，并禁止本机使用组合键解锁。", R.string.text_62c199f37bf95869);
         IDS.put("被控端版本过低，请升级到最新版本。", R.string.text_a569ce729c1d6e19);
@@ -437,11 +445,14 @@ final class LocalizationKeys {
         IDS.put("请检查同一局域网、本地名称解析和本地网络权限", R.string.text_8d6b894fd86867bb);
         IDS.put("游戏模式", R.string.text_fda0e5d87bac4091);
         IDS.put("退出游戏模式", R.string.text_75c4de70c1d973bd);
+        IDS.put("按 Ctrl+Alt+Enter 或轻点悬浮球释放鼠标", R.string.text_c82836c9ca9b3b38);
+        IDS.put("无法捕获游戏鼠标", R.string.text_8e12e4cc7831176f);
         IDS.put("编辑游戏按键", R.string.text_c8f69c743398c634);
         IDS.put("游戏按键", R.string.text_66dadd5c95cfa114);
         IDS.put("布局方案", R.string.text_a1d97a75d8ac35a1);
         IDS.put("复制布局", R.string.text_4891f08cd3ff1895);
         IDS.put("添加按键", R.string.text_48952d45d053879f);
+        IDS.put("上下切换编辑栏", R.string.text_d536afe77907ed12);
         IDS.put("重命名", R.string.text_0d0cbac2eee54113);
         IDS.put("名称无效或已存在", R.string.text_1eab42ae106362d7);
         IDS.put("轻点选中，双指缩放，再点编辑", R.string.text_ad676972388dd903);

@@ -140,6 +140,13 @@
     <string name="text_5440f7424f2865bf" formatted="false">"נתונים"</string>
     <string name="text_94244f41d0a41378" formatted="false">"שמירת הקובץ נכשלה. נסו שוב"</string>
     <string name="text_2553a785fef2a405" formatted="false">"הקובץ נשמר"</string>
+    <string name="text_f3c32e652f6592d1" formatted="false">"העברת קבצים"</string>
+    <string name="text_f35129ee041021b1" formatted="false">"ממתין לשליחה"</string>
+    <string name="text_f28461bb49c85647" formatted="false">"הושלם"</string>
+    <string name="text_28384d7afd2e4fa6" formatted="false">"נכשל"</string>
+    <string name="text_6bdb4435095e5d28" formatted="false">"מתבצעת שמירה…"</string>
+    <string name="text_98bf23eaa25755d3" formatted="false">"עובדו {0}/{1}"</string>
+    <string name="text_7a8c946f6070b30c" formatted="false">"נכשלו: {0}"</string>
     <string name="text_d573b3f9a810ea04" formatted="false">"הזמן לבחירת קובץ תם והחיבור הסתיים"</string>
     <string name="text_985a5c380be49f4f" formatted="false">"הטקסט גדול מ-128 KB"</string>
     <string name="text_f33ac04eece6a6a6" formatted="false">"ניתוק"</string>
@@ -235,6 +242,7 @@
     <string name="text_dffd0c12b8f27247" formatted="false">"עכבר וירטואלי"</string>
     <string name="text_f19f31f1b0abe41d" formatted="false">"קיבוע סמן העכבר הווירטואלי"</string>
     <string name="text_0650ffea68a34cf3" formatted="false">"קיבוע הסמן"</string>
+    <string name="text_2e567e3045bf92aa" formatted="false">"היפוך כיוון הגלילה"</string>
     <string name="text_537f1d58c460e682" formatted="false">"גרירת העכבר הווירטואלי"</string>
     <string name="text_62c199f37bf95869" formatted="false">"מסך הפרטיות במכשיר המרוחק בוטל בקיצור מקשים מקומי. נעילה מחדש תחזיר את מסך הפרטיות ותחסום את הביטול בקיצור מקומי."</string>
     <string name="text_a569ce729c1d6e19" formatted="false">"הגרסה במכשיר הנשלט ישנה מדי. צריך לעדכן לגרסה האחרונה."</string>
@@ -431,11 +439,14 @@
     <string name="text_8d6b894fd86867bb" formatted="false">"ודאו שהמכשירים מחוברים לאותה רשת מקומית ובדקו את פענוח השמות ואת הרשאות הגישה לרשת המקומית"</string>
     <string name="text_fda0e5d87bac4091" formatted="false">"מצב משחק"</string>
     <string name="text_75c4de70c1d973bd" formatted="false">"יציאה ממצב משחק"</string>
+    <string name="text_c82836c9ca9b3b38" formatted="false">"לשחרור העכבר לחצו על Ctrl+Alt+Enter או הקישו על הכפתור הצף"</string>
+    <string name="text_8e12e4cc7831176f" formatted="false">"לא ניתן היה ללכוד את העכבר למשחק"</string>
     <string name="text_c8f69c743398c634" formatted="false">"עריכת פקדי המשחק"</string>
     <string name="text_66dadd5c95cfa114" formatted="false">"פקדי משחק"</string>
     <string name="text_a1d97a75d8ac35a1" formatted="false">"פרופילי פריסה"</string>
     <string name="text_4891f08cd3ff1895" formatted="false">"שכפול פריסה"</string>
     <string name="text_48952d45d053879f" formatted="false">"הוספת כפתור"</string>
+    <string name="text_d536afe77907ed12" formatted="false">"העברת סרגל העריכה למעלה או למטה"</string>
     <string name="text_0d0cbac2eee54113" formatted="false">"שינוי שם"</string>
     <string name="text_1eab42ae106362d7" formatted="false">"יש להזין שם קצר וייחודי"</string>
     <string name="text_ad676972388dd903" formatted="false">"הקישו לבחירה, שנו גודל בשתי אצבעות והקישו שוב לעריכה"</string>

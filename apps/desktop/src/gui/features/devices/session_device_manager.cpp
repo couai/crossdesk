@@ -8,6 +8,7 @@
 #include <remote_action.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <utility>
 
@@ -25,12 +26,30 @@
 #ifdef _WIN32
 #include <nlohmann/json.hpp>
 #include "platform/windows/input/keyboard/keyboard_capturer.h"
+#include "platform/windows/input/mouse/mouse_controller.h"
 #include "platform/windows/screen_capturer/screen_capturer_win.h"
+#include "platform/windows/service/interactive_desktop.h"
 #include "service_host.h"
+#include "session_helper_shared.h"
 #endif
 
 namespace crossdesk {
 namespace {
+
+#ifdef _WIN32
+// Only these buttons need native release reconciliation (see ApplyRemoteMouse).
+constexpr std::array<int, kMouseButtonCount> kButtonKeys{0, VK_RBUTTON, 0, VK_XBUTTON1, VK_XBUTTON2};
+
+int ServiceMouseFlag(MouseFlag flag) {
+  switch (flag) {
+    case MouseFlag::back_down: return kServiceBackDown;
+    case MouseFlag::back_up: return kServiceBackUp;
+    case MouseFlag::forward_down: return kServiceForwardDown;
+    case MouseFlag::forward_up: return kServiceForwardUp;
+    default: return static_cast<int>(flag);  // Legacy IPC and wire codes 0..8 match.
+  }
+}
+#endif
 
 constexpr auto kFrameDeadlineTolerance = std::chrono::milliseconds(1);
 #if defined(_WIN32) || defined(__OHOS__) || defined(__APPLE__)
@@ -431,16 +450,20 @@ bool SessionDeviceManager::ReleaseRemoteMouseButtons(const std::string& remote_i
 
 unsigned SessionDeviceManager::ReleaseMouseButtonMask(unsigned mask) {
   unsigned released = mask;
+#ifdef _WIN32
+  for (unsigned i = 0; i < kMouseButtonCount; ++i)
+    if (mask & observed_windows_buttons_ & (1u << i)) ReconcileWindowsButton(i);
+#endif
   {
     std::lock_guard lock(mouse_controller_mutex_);
     if (mouse_controller_) released &= mouse_controller_->ReleasePressedButtons(mask);
   }
 #ifdef _WIN32
   std::lock_guard lock(service_mouse_mutex_);
-  for (int button = 0; button < 3; ++button) {
+  for (unsigned button = 0; button < kMouseButtonCount; ++button) {
     const unsigned bit = 1u << button;
     if (!(service_mouse_buttons_ & mask & bit)) continue;
-    const int up = (button + 1) * 2;
+    const int up = ServiceMouseFlag(kMouseButtonUps[button]);
     auto response = SendCrossDeskSecureDesktopMouseInput(0, 0, 0, up, true);
     auto json = nlohmann::json::parse(response, nullptr, false);
     if (json.is_object() && json.value("error", "") == "unknown_command") {
@@ -456,33 +479,82 @@ unsigned SessionDeviceManager::ReleaseMouseButtonMask(unsigned mask) {
                button, response);
     }
   }
+  observed_windows_buttons_ &= ~released;
 #endif
   return released;
 }
 
 #ifdef _WIN32
-std::string SessionDeviceManager::SendServiceMouseCommand(int x, int y,
-                                                         int wheel, int flag,
-                                                         bool relative) {
+void SessionDeviceManager::ForgetWindowsButton(unsigned bit) {
+  // A release through either route ends the press. Repeating the up on
+  // disconnect can open a context menu or trigger another navigation.
+  observed_windows_buttons_ &= ~bit;
+  {
+    std::lock_guard lock(mouse_controller_mutex_);
+    if (auto* mouse = dynamic_cast<PlatformMouseController*>(mouse_controller_))
+      mouse->ForgetPressedButtons(bit);
+  }
   std::lock_guard lock(service_mouse_mutex_);
-  if (!relative) {
+  service_mouse_buttons_ &= ~bit;
+}
+
+bool SessionDeviceManager::ReconcileWindowsButton(unsigned index) {
+  // A zero async state alone is ambiguous before SendInput reaches the
+  // desktop, on the lock screen and when this thread cannot see the input.
+  const unsigned bit = 1u << index;
+  const int vk = kButtonKeys[index];
+  if (!(observed_windows_buttons_ & bit) || GetAsyncKeyState(vk) < 0 ||
+      !IsDesktopReceivingInput(GetThreadDesktop(GetCurrentThreadId())) ||
+      !IsCurrentSessionUserDesktopActive() || GetAsyncKeyState(vk) < 0)
+    return false;
+  ForgetWindowsButton(bit);
+  return true;
+}
+
+InputOutcome SessionDeviceManager::ApplyWindowsButton(
+    const std::string& id, MouseFlag flag, const std::function<InputOutcome()>& send) {
+  const unsigned index = MouseButtonIndex(flag);
+  const unsigned bit = 1u << index;
+  return remote_mouse_buttons_.Apply(id, flag, [&] {
+    const auto outcome = send();
+    if (outcome == InputOutcome::applied) {
+      if (IsMouseButtonUp(flag)) ForgetWindowsButton(bit);
+      else if (GetAsyncKeyState(kButtonKeys[index]) < 0) observed_windows_buttons_ |= bit;
+      else observed_windows_buttons_ &= ~bit;
+    }
+    return outcome;
+  }, [this, index] { return ReconcileWindowsButton(index); });
+}
+
+std::string SessionDeviceManager::SendServiceMouseCommand(int x, int y, const Mouse& mouse) {
+  std::lock_guard lock(service_mouse_mutex_);
+  if (!mouse.relative) {
     service_mouse_x_ = x;
     service_mouse_y_ = y;
   }
-  const unsigned bit = flag >= 1 && flag <= 6 ? 1u << ((flag - 1) / 2) : 0;
+  const int index = MouseButtonIndex(mouse.flag);
+  const unsigned bit = index < 0 ? 0 : 1u << index;
+  const bool down = bit && !IsMouseButtonUp(mouse.flag);
   const unsigned previous_buttons = service_mouse_buttons_;
   // A timeout can follow successful injection. Keep downs for disconnect
   // cleanup even if the reply was lost; only clear a confirmed release.
-  if (flag % 2 == 1) service_mouse_buttons_ |= bit;
-  const auto response = SendCrossDeskSecureDesktopMouseInput(x, y, wheel, flag, relative);
+  if (down) service_mouse_buttons_ |= bit;
+  int flag = ServiceMouseFlag(mouse.flag);
+  int wheel = mouse.s;
+  if (mouse.wheel_delta && (mouse.flag == wheel_vertical || mouse.flag == wheel_horizontal)) {
+    flag = mouse.flag == wheel_vertical ? kServicePreciseWheelVertical : kServicePreciseWheelHorizontal;
+    wheel = mouse.wheel_delta;
+  }
+  const auto response = SendCrossDeskSecureDesktopMouseInput(x, y, wheel, flag, mouse.relative);
   if (!bit) return response;
   const auto json = nlohmann::json::parse(response, nullptr, false);
   if (!json.is_object()) return response;
-  if (flag % 2 == 1) {
-    // These pipe failures precede the write. A repeated down must still
+  if (down) {
+    // These failures precede injection. A repeated down must still
     // preserve any earlier press whose release has not been confirmed.
     const auto error = json.value("error", "");
-    if (error == "pipe_unavailable" || error == "pipe_connect_failed" || error == "unknown_command")
+    if (error == "pipe_unavailable" || error == "pipe_connect_failed" ||
+        error == "unknown_command" || error == "invalid_mouse_flag")
       service_mouse_buttons_ = previous_buttons;
   } else if (json.value("ok", false)) {
     service_mouse_buttons_ &= ~bit;
@@ -614,6 +686,12 @@ int SessionDeviceManager::StartKeyboardCapturer() {
       std::chrono::steady_clock::now() + kKeyboardCaptureRetryDelay;
 #endif
 
+#ifdef _WIN32
+  if (!owner_.config_center_->IsGlobalKeyboardHookEnabled()) {
+    owner_.keyboard_capturer_uses_window_events_ = true;
+    return 0;
+  }
+#endif
 #ifdef __APPLE__
   if (!owner_.EnsureMacAccessibilityPermission()) {
     owner_.keyboard_capturer_uses_window_events_ = true;
@@ -664,6 +742,9 @@ int SessionDeviceManager::StartKeyboardCapturer() {
     // presses must follow the release of any Shift inferred from window input.
     owner_.keyboard_capturer_uses_window_events_ = false;
     owner_.keyboard_.ReleaseInferredWindowShift();
+#ifdef __APPLE__
+    MonitorMacWindowKeys();
+#endif
     LOG_INFO("Start keyboard capturer with native input");
   }
   return 0;
@@ -671,6 +752,9 @@ int SessionDeviceManager::StartKeyboardCapturer() {
 
 int SessionDeviceManager::StopKeyboardCapturer() {
   owner_.keyboard_capturer_is_started_ = false;
+#ifdef __APPLE__
+  window_key_monitor_.reset();
+#endif
   if (keyboard_capturer_) keyboard_capturer_->Unhook();
   // A shortcut queued by the previous window must not toggle its successor.
   fullscreen_toggles_.store(0);
@@ -959,7 +1043,23 @@ void SessionDeviceManager::UpdateInteractions(bool window_shortcut_in_progress) 
   if (owner_.start_keyboard_capturer_ && owner_.focus_on_stream_window_ &&
       !owner_.privacy_.Snapshot().input_blocked) {
     // Keep repeats and releases with the window handler that saw the press.
-    const bool can_start_hook = !window_shortcut_in_progress;
+    bool can_start_hook = !window_shortcut_in_progress;
+#ifdef _WIN32
+    const bool use_hook = owner_.config_center_->IsGlobalKeyboardHookEnabled();
+    if (owner_.keyboard_capturer_is_started_ && !owner_.keyboard_capturer_uses_window_events_ &&
+        !use_hook) {
+      StopKeyboardCapturer();
+      owner_.keyboard_.ForceReleasePressedKeys();
+    }
+    // Keep the window backend while disabled and until its last key-up.
+    if (owner_.keyboard_capturer_uses_window_events_ &&
+        (!use_hook || owner_.keyboard_.HasPressedKeys())) can_start_hook = false;
+#endif
+#if defined(_WIN32) || defined(__APPLE__)
+    // Slint can receive the first press between gaining focus and this tick.
+    if (!owner_.keyboard_capturer_is_started_ && owner_.keyboard_.HasPressedKeys())
+      can_start_hook = false;
+#endif
 #if defined(_WIN32) || defined(__OHOS__) || defined(__APPLE__)
     if (can_start_hook && owner_.keyboard_capturer_is_started_ &&
         owner_.keyboard_capturer_uses_window_events_ && keyboard_capturer_ &&
@@ -984,6 +1084,11 @@ void SessionDeviceManager::UpdateInteractions(bool window_shortcut_in_progress) 
     if (owner_.keyboard_capturer_is_started_) {
       if (!owner_.keyboard_capturer_uses_window_events_ &&
           (!keyboard_capturer_ || !keyboard_capturer_->IsHookActive())) {
+#ifdef __APPLE__
+        // The tap may have stopped after enqueueing a press but before its
+        // wakeup ran. Dispatch it while this window still owns input.
+        DrainCapturedKeyboardInput();
+#endif
         StopKeyboardCapturer();
         owner_.keyboard_.ForceReleasePressedKeys();
         owner_.keyboard_capturer_uses_window_events_ = true;
@@ -996,8 +1101,8 @@ void SessionDeviceManager::UpdateInteractions(bool window_shortcut_in_progress) 
       }
       DrainCapturedKeyboardInput();
     }
-    // Window input remains active while a held shortcut delays the first hook.
-    if (owner_.keyboard_capturer_is_started_ || window_shortcut_in_progress)
+    // Window input remains active while a held key delays the first hook.
+    if (owner_.keyboard_capturer_is_started_ || !can_start_hook)
       owner_.keyboard_.SendHeartbeat(false);
   } else if (owner_.keyboard_capturer_is_started_) {
     owner_.keyboard_.ForceReleasePressedKeys();
@@ -1008,6 +1113,11 @@ void SessionDeviceManager::UpdateInteractions(bool window_shortcut_in_progress) 
 }
 
 void SessionDeviceManager::DrainCapturedKeyboardInput() {
+#ifdef _WIN32
+  if (auto* capture = dynamic_cast<PlatformKeyboardCapturer*>(keyboard_capturer_);
+      capture && capture->IsHookActive())
+    capture->DrainPendingInput();
+#endif
   const auto inputs = captured_keyboard_inputs_.Drain();
   if (owner_.privacy_.Snapshot().input_blocked) return;
   if (inputs.resync) {
@@ -1147,6 +1257,7 @@ void SessionDeviceManager::DestroyDevices() {
   }
 #ifdef __APPLE__
   headless_display_.Release();
+  window_key_monitor_.reset();
 #endif
   if (keyboard_capturer_) {
     delete keyboard_capturer_;

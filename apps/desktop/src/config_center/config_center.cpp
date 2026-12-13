@@ -39,6 +39,7 @@ struct ConfigCenter::IniStorage : CSimpleIniA {
   SlintBackendPreference slint_backend = SlintBackendPreference::automatic;
   std::vector<StartingBitrateCorrection> invalid_start_bitrates;
   std::set<std::string> clipboard_disabled_devices;
+  std::set<std::string> inverted_wheel_devices;
   nlohmann::json stream_window_sizes = nlohmann::json::object();
 };
 
@@ -361,15 +362,22 @@ int ConfigCenter::Load(LoadMode mode) {
       ini_->GetBoolValue(section_, "pause_video_when_minimized", true));
   use_remote_cursor_.store(ini_->GetBoolValue(section_, "use_remote_cursor", true));
   clipboard_sync_enabled_.store(ini_->GetBoolValue(section_, "clipboard_sync_enabled", true));
-  ini_->clipboard_disabled_devices.clear();
-  const auto disabled_devices = nlohmann::json::parse(
-      ini_->GetValue(section_, "clipboard_disabled_devices", "[]"), nullptr, false);
-  if (disabled_devices.is_array()) {
-    for (const auto& device : disabled_devices)
-      if (device.is_string()) ini_->clipboard_disabled_devices.insert(device.get<std::string>());
-  }
+  auto read_devices = [&](const char* key) {
+    std::set<std::string> devices;
+    const auto values = nlohmann::json::parse(ini_->GetValue(section_, key, "[]"), nullptr, false);
+    if (values.is_array()) {
+      for (const auto& device : values)
+        if (device.is_string()) devices.insert(device.get<std::string>());
+    }
+    return devices;
+  };
+  ini_->clipboard_disabled_devices = read_devices("clipboard_disabled_devices");
+  ini_->inverted_wheel_devices = read_devices("inverted_wheel_devices");
   swap_macos_ctrl_cmd_.store(
-      ini_->GetBoolValue(section_, "swap_macos_ctrl_cmd", false));
+      ini_->GetBoolValue(section_, "swap_macos_ctrl_cmd", true));
+#ifdef _WIN32
+  global_keyboard_hook_.store(ini_->GetBoolValue(section_, "global_keyboard_hook", true));
+#endif
   auto read_sensitivity = [&](const char* key) {
     const long percent = ini_->GetLongValue(section_, key, 100);
     return IsValidInputSensitivity(percent) ? static_cast<int>(percent) : 100;
@@ -524,6 +532,9 @@ int ConfigCenter::Save() {
   ini_->SetBoolValue(section_, "clipboard_sync_enabled", clipboard_sync_enabled_.load());
   ini_->SetBoolValue(section_, "swap_macos_ctrl_cmd",
                     swap_macos_ctrl_cmd_.load());
+#ifdef _WIN32
+  ini_->SetBoolValue(section_, "global_keyboard_hook", global_keyboard_hook_.load());
+#endif
   ini_->SetLongValue(section_, "mouse_sensitivity_percent", GetMouseSensitivityPercent());
   ini_->SetBoolValue(section_, "portable_service_prompt_suppressed",
                     portable_service_prompt_suppressed_);
@@ -1213,6 +1224,32 @@ int ConfigCenter::SetSwapMacosCtrlCmd(bool enabled) {
     return -1;
   }
   swap_macos_ctrl_cmd_.store(enabled);
+  return 0;
+}
+
+#ifdef _WIN32
+int ConfigCenter::SetGlobalKeyboardHook(bool enabled) {
+  if (IsGlobalKeyboardHookEnabled() == enabled) return 0;
+  if (StoreValues({{"global_keyboard_hook", enabled ? "true" : "false"}}) != 0)
+    return -1;
+  global_keyboard_hook_.store(enabled);
+  return 0;
+}
+#endif
+
+bool ConfigCenter::IsWheelInverted(const std::string& device) const {
+  return ini_->inverted_wheel_devices.count(device) != 0;
+}
+
+int ConfigCenter::SetWheelInverted(const std::string& device, bool inverted) {
+  if (device.empty()) return -1;
+  if (inverted == IsWheelInverted(device)) return 0;
+  auto devices = ini_->inverted_wheel_devices;
+  if (inverted) devices.insert(device);
+  else devices.erase(device);
+  if (StoreValues({{"inverted_wheel_devices", nlohmann::json(devices).dump()}}) != 0)
+    return -1;
+  ini_->inverted_wheel_devices = std::move(devices);
   return 0;
 }
 

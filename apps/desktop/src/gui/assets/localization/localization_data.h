@@ -15,6 +15,7 @@ struct TranslationRow { const char* key; const char* text[12]; };
 inline constexpr TranslationRow kTranslationRows[] = {
   {"鼠标灵敏度", {"鼠标灵敏度", "Pointer sensitivity", "Чувствительность указателя", "滑鼠靈敏度", "ポインターの感度", "포인터 민감도", "Zeigerempfindlichkeit", "Sensibilité du pointeur", "Sensibilidad del puntero", "Sensibilidade do ponteiro", "İşaretçi hassasiyeti", "רגישות הסמן"}},
   {"滚轮灵敏度", {"滚轮灵敏度", "Scroll sensitivity", "Чувствительность прокрутки", "滾輪靈敏度", "スクロールの感度", "스크롤 민감도", "Scroll-Empfindlichkeit", "Sensibilité du défilement", "Sensibilidad de desplazamiento", "Sensibilidade da rolagem", "Kaydırma hassasiyeti", "רגישות הגלילה"}},
+  {"翻转滚轮方向", {"翻转滚轮方向", "Reverse scroll direction", "Обратить прокрутку", "反轉滾輪方向", "スクロール方向を反転", "스크롤 방향 반전", "Scrollrichtung umkehren", "Inverser le défilement", "Invertir desplazamiento", "Inverter rolagem", "Kaydırma yönünü ters çevir", "היפוך כיוון הגלילה"}},
   {"", {"", " ", " ", "", "", "", "", "", "", "", "", " "}},
   {" 台", {" 台", "", "", " 臺", " ", " ", " ", " ", " ", " ", " cihaz", ""}},
   {" 台已连接", {" 台已连接", " connected", " подключено", " 臺已連線", " 接続されています", " 연결됨", " verbunden", " connecté", " conectado", " conectado", " cihaz bağlı", " מחוברים"}},
@@ -472,6 +473,7 @@ inline constexpr TranslationRow kTranslationRows[] = {
   {"通知", {"通知", "Notification", "Уведомление", "通知", "お知らせ", "알림", "Benachrichtigung", "Notification", "Notificación", "Notificação", "Bildirim", "התראה"}},
   {"通过 IP 连接过的设备会显示在这里。", {"通过 IP 连接过的设备会显示在这里。", "Devices you connect to by IP will appear here.", "Здесь появятся устройства, подключённые по IP.", "透過 IP 連線過的裝置會顯示在這裡。", "IP で接続するデバイスがここに表示されます。", "IP로 연결한 장치가 여기에 표시됩니다.", "Geräte, mit denen Sie über IP eine Verbindung herstellen, werden hier angezeigt.", "Les appareils auxquels vous vous connectez par IP apparaîtront ici.", "Los dispositivos a los que te conectas por IP aparecerán aquí.", "Os dispositivos aos quais você se conecta por IP aparecerão aqui.", "IP adresiyle bağlandığınız cihazlar burada görünür.", "מכשירים שהתחברתם אליהם דרך IP יופיעו כאן."}},
   {"通过设备 ID 添加", {"通过设备 ID 添加", "Add by device ID", "Добавить по ID устройства", "透過裝置 ID 新增", "デバイスIDによる追加", "기기 ID로 추가", "Nach Geräte-ID hinzufügen", "Ajouter par ID d'appareil", "Agregar por ID de dispositivo", "Adicionar por ID do dispositivo", "Cihaz kimliğiyle ekle", "הוספה לפי מזהה מכשיר"}},
+  {"无法加载或保存设备身份。请检查以下目录及其读写权限，然后重新打开 CrossDesk。", {"无法加载或保存设备身份。请检查以下目录及其读写权限，然后重新打开 CrossDesk。", "Could not load or save the device identity. Check the folder below and its read and write permissions, then reopen CrossDesk.", "Не удалось загрузить или сохранить данные устройства. Проверьте указанную ниже папку и права на чтение и запись, затем снова откройте CrossDesk.", "無法載入或儲存裝置身分。請檢查以下資料夾及其讀寫權限，然後重新開啟 CrossDesk。", "デバイスの識別情報を読み込むか保存することができませんでした。以下のフォルダと読み書きの権限を確認し、CrossDesk を開き直してください。", "기기 식별 정보를 불러오거나 저장할 수 없습니다. 아래 폴더와 읽기 및 쓰기 권한을 확인한 후 CrossDesk를 다시 여세요.", "Die Geräteidentität konnte nicht geladen oder gespeichert werden. Prüfen Sie den folgenden Ordner und seine Lese- und Schreibrechte und öffnen Sie CrossDesk erneut.", "Impossible de charger ou d’enregistrer l’identité de l’appareil. Vérifiez le dossier ci-dessous et les droits de lecture et d’écriture, puis rouvrez CrossDesk.", "No se pudo cargar o guardar la identidad del dispositivo. Comprueba la siguiente carpeta y sus permisos de lectura y escritura, y vuelve a abrir CrossDesk.", "Não foi possível carregar ou salvar a identidade do dispositivo. Verifique a pasta abaixo e as permissões de leitura e gravação e abra o CrossDesk novamente.", "Cihaz kimliği yüklenemedi veya kaydedilemedi. Aşağıdaki klasörü ve okuma ve yazma izinlerini kontrol edip CrossDesk’i yeniden açın.", "לא ניתן לטעון או לשמור את זהות המכשיר. יש לבדוק את התיקייה הבאה ואת הרשאות הקריאה והכתיבה שלה, ואז לפתוח מחדש את CrossDesk."}},
   {"配置保存失败，请检查配置目录是否可写后重试。", {"配置保存失败，请检查配置目录是否可写后重试。", "Could not save settings. Check that the configuration directory is writable and retry.", "Не удалось сохранить настройки. Проверьте доступ на запись в каталог конфигурации и повторите попытку.", "配置儲存失敗，請檢查配置目錄是否可寫後重試。", "設定を保存できませんでした。構成ディレクトリが書き込み可能であることを確認して、再試行してください。", "설정을 저장할 수 없습니다. 구성 디렉터리가 쓰기 가능한지 확인하고 다시 시도하세요.", "Einstellungen konnten nicht gespeichert werden. Überprüfen Sie, ob das Konfigurationsverzeichnis beschreibbar ist, und versuchen Sie es erneut.", "Impossible d'enregistrer les paramètres. Vérifiez que le répertoire de configuration est accessible en écriture et réessayez.", "No se pudo guardar la configuración. Compruebe que se pueda escribir en el directorio de configuración y vuelva a intentarlo.", "Não foi possível salvar as configurações. Verifique se o diretório de configuração é gravável e tente novamente.", "Ayarlar kaydedilemedi. Yapılandırma klasörüne yazılabildiğini kontrol edip tekrar deneyin.", "שמירת ההגדרות נכשלה. בדקו שיש הרשאת כתיבה לתיקיית ההגדרות ונסו שוב."}},
   {"采集方式", {"采集方式", "Capture Method", "Способ захвата", "採集方式", "捕獲方法", "캡처 방법", "Erfassungsmethode", "Méthode de capture", "Método de captura", "Método de Captura", "Ekran yakalama yöntemi", "שיטת לכידה"}},
   {"释放操控", {"释放操控", "Release", "Отпустить", "釋放操控", "リリース", "출시", "Veröffentlichung", "Libération", "Lanzamiento", "Liberação", "Denetimi bırak", "שחרור השליטה"}},
@@ -626,9 +628,7 @@ inline constexpr TranslationRow kTranslationRows[] = {
   {"显示帧率", {"显示帧率", "Display FPS", "FPS показа", "顯示幀率", "表示 FPS", "표시 FPS", "Anzeige-FPS", "FPS affichés", "FPS mostrados", "FPS exibidos", "Görüntü FPS", "קצב תצוגה"}},
   {"解码帧率", {"解码帧率", "Decode FPS", "FPS декодирования", "解碼幀率", "デコード FPS", "디코딩 FPS", "Dekodier-FPS", "FPS décodés", "FPS decodificados", "FPS decodificados", "Çözme FPS", "קצב פענוח"}},
   {"目标帧率", {"目标帧率", "Target FPS", "Целевой FPS", "目標幀率", "目標 FPS", "목표 FPS", "Ziel-FPS", "FPS cibles", "FPS objetivo", "FPS alvo", "Hedef FPS", "קצב יעד"}},
-  {"键盘", {"键盘", "Keyboard", "Клавиатура", "鍵盤", "キーボード", "키보드", "Tastatur", "Clavier", "Teclado", "Teclado", "Klavye", "מקלדת"}},
-  {"控制 macOS 时互换 Ctrl 与 Command", {"控制 macOS 时互换 Ctrl 与 Command", "Swap Ctrl and Command on macOS", "Поменять Ctrl и Command для macOS", "控制 macOS 時互換 Ctrl 與 Command", "macOS 操作時に Ctrl と Command を入れ替える", "macOS 제어 시 Ctrl과 Command 맞바꾸기", "Ctrl und Command unter macOS tauschen", "Inverser Ctrl et Command sur macOS", "Intercambiar Ctrl y Command en macOS", "Trocar Ctrl e Command no macOS", "macOS kontrolünde Ctrl ve Command tuşlarını değiştir", "החלפת Ctrl ו-Command ב-macOS"}},
-  {"控制 macOS 时，Ctrl 对应 Command，Win 或 Super 对应 Control。", {"控制 macOS 时，Ctrl 对应 Command，Win 或 Super 对应 Control。", "When controlling macOS, Ctrl sends Command and Win or Super sends Control.", "При управлении macOS клавиша Ctrl отправляет Command, а Win или Super — Control.", "控制 macOS 時，Ctrl 對應 Command，Win 或 Super 對應 Control。", "macOS の操作時に、Ctrl を Command に、Win または Super を Control に割り当てます。", "macOS를 제어할 때 Ctrl은 Command로, Win 또는 Super는 Control로 매핑합니다.", "Bei der Steuerung von macOS sendet Strg die Befehlstaste und Win oder Super die Control-Taste.", "Lors du contrôle de macOS, Ctrl envoie Command et Win ou Super envoie Control.", "Al controlar macOS, Ctrl envía Command y Win o Super envía Control.", "Ao controlar o macOS, Ctrl envia Command e Win ou Super envia Control.", "macOS kontrol edilirken Ctrl tuşu Command, Win veya Super tuşu Control gönderir.", "בעת שליטה ב-macOS, המקש Ctrl שולח Command והמקש Win או Super שולח Control."}},
+  {"转发系统快捷键（全局键盘钩子）", {"转发系统快捷键（全局键盘钩子）", "Forward system shortcuts (global hook)", "Передавать системные сочетания клавиш", "轉送系統快速鍵（全域鍵盤掛鉤）", "システムショートカットを転送", "시스템 단축키 전달", "Systemtastenkürzel weiterleiten", "Transférer les raccourcis système", "Reenviar atajos del sistema", "Encaminhar atalhos do sistema", "Sistem kısayollarını ilet", "העברת קיצורי מקשים של המערכת"}},
   {"互换 Ctrl 与 Command", {"互换 Ctrl 与 Command", "Swap Ctrl and Command", "Поменять Ctrl и Command", "互換 Ctrl 與 Command", "Ctrl と Command を入れ替える", "Ctrl과 Command 맞바꾸기", "Ctrl und Command tauschen", "Inverser Ctrl et Command", "Intercambiar Ctrl y Command", "Trocar Ctrl e Command", "Ctrl ve Command tuşlarını değiştir", "החלפת Ctrl ו-Command"}},
   {"读取本地配置时，以下无效的起始码率已回落到默认值。", {"读取本地配置时，以下无效的起始码率已回落到默认值。", "Invalid starting bitrates were reset to these defaults when loading config.ini.", "При чтении config.ini недопустимые начальные битрейты заменены значениями по умолчанию.", "讀取本機設定時，以下無效的起始位元率已還原為預設值。", "config.ini の読み込み時に、無効な開始ビットレートを以下の既定値に戻しました。", "config.ini를 읽을 때 잘못된 시작 비트레이트를 아래 기본값으로 재설정했습니다.", "Beim Laden von config.ini wurden ungültige Startbitraten auf diese Standardwerte zurückgesetzt.", "À la lecture de config.ini, les débits initiaux non valides ont été remplacés par ces valeurs par défaut.", "Al cargar config.ini, las tasas de bits iniciales no válidas se restablecieron a estos valores predeterminados.", "Ao carregar o config.ini, as taxas de bits iniciais inválidas foram redefinidas para estes valores padrão.", "config.ini yüklenirken geçersiz başlangıç bit hızları aşağıdaki varsayılan değerlere sıfırlandı.", "בעת טעינת config.ini הוחלפו קצבי הסיביות ההתחלתיים הלא תקינים בערכי ברירת המחדל הבאים."}},
   {"被控记录", {"被控记录", "Incoming", "Входящие", "被控記錄", "着信履歴", "받은 연결", "Eingehend", "Entrantes", "Entrantes", "Recebidas", "Gelen", "נכנסים"}},
@@ -664,8 +664,6 @@ inline constexpr TranslationRow kTranslationRows[] = {
   {"仅 IP 直连模式下不能通过 ID 连接。", {"仅 IP 直连模式下不能通过 ID 连接。", "ID connections are unavailable in IP direct only mode.", "Подключение по ID недоступно в режиме прямого IP.", "僅 IP 直連模式下無法透過 ID 連線。", "IP 直接接続のみのモードでは ID で接続できません。", "IP 직접 연결 전용 모드에서는 ID로 연결할 수 없습니다.", "Im IP-Direktmodus sind keine ID-Verbindungen möglich.", "Les connexions par ID sont indisponibles en mode IP direct uniquement.", "Las conexiones por ID no están disponibles en el modo solo IP directa.", "Conexões por ID não estão disponíveis no modo somente IP direto.", "Yalnızca doğrudan IP modunda kimlikle bağlantı kurulamaz.", "חיבורים לפי מזהה אינם זמינים במצב חיבור IP ישיר בלבד."}},
   {"此配置已启用仅 IP 直连；Linux 无头模式不支持 IP 直连，已停止启动，不会回退到 ID。", {"此配置已启用仅 IP 直连；Linux 无头模式不支持 IP 直连，已停止启动，不会回退到 ID。", "This profile uses IP direct only. Linux headless mode does not support it and will exit without falling back to ID.", "В профиле включён прямой IP. Без графического сеанса он недоступен; запуск завершён без перехода на ID.", "此設定檔已啟用僅 IP 直連；Linux 無頭模式不支援 IP 直連，已停止啟動，不會回退至 ID。", "このプロファイルは IP 直接接続のみです。Linux ヘッドレスモードでは未対応のため、ID に切り替えず終了します。", "이 프로필은 IP 직접 연결만 사용합니다. Linux 헤드리스 모드에서는 지원하지 않아 ID로 전환하지 않고 종료합니다.", "Dieses Profil nutzt nur IP-Direktverbindungen. Der Linux-Headless-Modus unterstützt das nicht und beendet sich ohne ID-Fallback.", "Ce profil utilise uniquement l’IP direct. Le mode Linux sans interface ne le prend pas en charge et s’arrête sans basculer vers l’ID.", "Este perfil solo usa IP directa. Linux sin interfaz no lo admite y se cierra sin recurrir al ID.", "Este perfil só usa IP direto. O modo Linux sem interface não o suporta e será encerrado sem recorrer ao ID.", "Bu profil yalnızca doğrudan IP kullanır. Linux başsız modu bunu desteklemez ve kimlik moduna geçmeden kapanır.", "הפרופיל הזה משתמש בחיבור IP ישיר בלבד. מצב Linux ללא ממשק לא תומך בכך וייסגר ללא מעבר לחיבור לפי מזהה."}},
   {"尚未确认 ID 已停止。", {"尚未确认 ID 已停止。", "ID shutdown was not confirmed.", "Отключение ID не подтверждено.", "尚未確認 ID 已停止。", "ID の停止を確認できません。", "ID 종료를 확인하지 못했습니다.", "ID-Abschaltung nicht bestätigt.", "L’arrêt de l’ID n’a pas été confirmé.", "No se confirmó la desactivación del ID.", "A desativação por ID não foi confirmada.", "Kimliğin durdurulduğu doğrulanmadı.", "עצירת החיבור לפי מזהה לא אומתה."}},
-  {"控制 Windows 或 Linux 时互换 Ctrl 与 Command", {"控制 Windows 或 Linux 时互换 Ctrl 与 Command", "Swap Ctrl and Command on Windows and Linux", "Поменять Ctrl и Command для Windows и Linux", "控制 Windows 或 Linux 時互換 Ctrl 與 Command", "Windows / Linux 操作時に Ctrl と Command を入れ替える", "Windows 또는 Linux 제어 시 Ctrl과 Command 맞바꾸기", "Ctrl und Command unter Windows und Linux tauschen", "Inverser Ctrl et Command sur Windows et Linux", "Intercambiar Ctrl y Command en Windows y Linux", "Trocar Ctrl e Command no Windows e Linux", "Windows ve Linux kontrolünde Ctrl ve Command tuşlarını değiştir", "החלפת Ctrl ו-Command ב-Windows וב-Linux"}},
-  {"控制 Windows 或 Linux 时，Command 对应 Ctrl，Control 对应 Win 或 Super。", {"控制 Windows 或 Linux 时，Command 对应 Ctrl，Control 对应 Win 或 Super。", "When controlling Windows or Linux, Command sends Ctrl and Control sends Win or Super.", "При управлении Windows или Linux клавиша Command отправляет Ctrl, а Control — Win или Super.", "控制 Windows 或 Linux 時，Command 對應 Ctrl，Control 對應 Win 或 Super。", "Windows または Linux の操作時に、Command を Ctrl に、Control を Win または Super に割り当てます。", "Windows 또는 Linux를 제어할 때 Command는 Ctrl로, Control은 Win 또는 Super로 매핑합니다.", "Beim Steuern von Windows oder Linux sendet Command Ctrl und Control sendet Win oder Super.", "Lors du contrôle de Windows ou Linux, Command envoie Ctrl et Control envoie Win ou Super.", "Al controlar Windows o Linux, Command envía Ctrl y Control envía Win o Super.", "Ao controlar o Windows ou Linux, Command envia Ctrl e Control envia Win ou Super.", "Windows veya Linux kontrol edilirken Command tuşu Ctrl, Control tuşu Win veya Super gönderir.", "בעת שליטה ב-Windows או ב-Linux, המקש Command שולח Ctrl והמקש Control שולח Win או Super."}},
   {"仅在控制端播放音频", {"仅在控制端播放音频", "Sound on controller only", "Звук только на управляющем устройстве", "僅在控制端播放音訊", "操作側だけで音を再生", "제어 기기에서만 소리 재생", "Ton nur am Steuergerät", "Son sur l’appareil de contrôle uniquement", "Sonido solo en el dispositivo de control", "Som só no dispositivo de controle", "Ses yalnızca kontrol cihazında", "שמע במכשיר השולט בלבד"}},
   {"本机音频输出静音失败。请检查输出设备和系统音频录制权限。", {"本机音频输出静音失败。请检查输出设备和系统音频录制权限。", "Could not mute local audio. Check the output device and system audio recording permission.", "Не удалось отключить местный звук. Проверьте устройство вывода и разрешение на запись системного звука.", "本機音訊輸出靜音失敗。請檢查輸出裝置和系統音訊錄製權限。", "ローカル出力を消音できません。出力機器とシステム音声の録音権限を確認してください。", "로컬 출력을 음소거할 수 없습니다. 출력 장치와 시스템 오디오 녹음 권한을 확인하세요.", "Lokale Audioausgabe konnte nicht stummgeschaltet werden. Ausgabegerät und Berechtigung zur Systemaudioaufnahme prüfen.", "Impossible de couper le son local. Vérifiez le périphérique de sortie et l’autorisation d’enregistrer le son système.", "No se pudo silenciar la salida local. Compruebe el dispositivo de salida y el permiso para grabar el audio del sistema.", "Não foi possível silenciar o áudio local. Verifique o dispositivo de saída e a permissão para gravar o áudio do sistema.", "Yerel ses kapatılamadı. Çıkış aygıtını ve sistem sesini kaydetme iznini kontrol edin.", "לא ניתן להשתיק את הפלט המקומי. יש לבדוק את התקן הפלט ואת ההרשאה להקלטת שמע המערכת."}},
   {"隐私屏模式", {"隐私屏模式", "Privacy screen mode", "Режим экрана приватности", "隱私螢幕模式", "プライバシースクリーンのモード", "프라이버시 화면 모드", "Sichtschutzmodus", "Mode de l’écran de confidentialité", "Modo de pantalla de privacidad", "Modo da tela de privacidade", "Gizlilik ekranı modu", "מצב מסך הפרטיות"}},
@@ -1130,9 +1128,6 @@ inline constexpr NamedTranslation kNamedTranslations[] = {
   {"host_reconnect_timeout", "重连请求超时。请检查 CrossDesk 服务是否正在运行。"},
   {"signal_checking", "正在检查连接状态…"},
   {"host_other_session", "请切换到管理此连接的 Windows 会话后重试。"},
-  {"keyboard_settings", "键盘"},
-  {"swap_macos_ctrl_cmd", "控制 macOS 时互换 Ctrl 与 Command"},
-  {"swap_macos_ctrl_cmd_hint", "控制 macOS 时，Ctrl 对应 Command，Win 或 Super 对应 Control。"},
   {"stream_swap_ctrl_cmd", "互换 Ctrl 与 Command"},
   {"microphone_windows_enable", "共享麦克风。首次使用时，被控端会准备 VB-CABLE。"},
   {"receive_microphone", "接收远端麦克风"},
@@ -1160,8 +1155,6 @@ inline constexpr NamedTranslation kNamedTranslations[] = {
   {"ip_only_id_disabled", "仅 IP 直连模式下不能通过 ID 连接。"},
   {"console_ip_only_unsupported", "此配置已启用仅 IP 直连；Linux 无头模式不支持 IP 直连，已停止启动，不会回退到 ID。"},
   {"ip_only_apply_failed", "尚未确认 ID 已停止。"},
-  {"swap_remote_ctrl_cmd", "控制 Windows 或 Linux 时互换 Ctrl 与 Command"},
-  {"swap_remote_ctrl_cmd_hint", "控制 Windows 或 Linux 时，Command 对应 Ctrl，Control 对应 Win 或 Super。"},
   {"mute_local_audio", "仅在控制端播放音频"},
   {"mute_local_audio_failed", "本机音频输出静音失败。请检查输出设备和系统音频录制权限。"},
   {"use_remote_cursor", "使用远程光标"},
@@ -1219,6 +1212,7 @@ inline constexpr NamedTranslation kNamedTranslations[] = {
   {"server_switch_failed", "连接失败"},
   {"server_tls", "服务器证书无效或已过期"},
   {"server_recovery", "请先在原服务器完成密码修改。"},
+  {"invert_wheel", "翻转滚轮方向"},
 };
 inline constexpr const char* kSlintLiterals[] = {
   "此端口已被占用，",
@@ -1513,6 +1507,7 @@ inline constexpr const char* kSlintLiterals[] = {
   "控制端",
   "被控端",
   "采集方式",
+  "翻转滚轮方向",
 };
 }  // namespace detail
 
@@ -1828,9 +1823,6 @@ inline constexpr const char* kSlintLiterals[] = {
   X(host_reconnect_timeout) \
   X(signal_checking) \
   X(host_other_session) \
-  X(keyboard_settings) \
-  X(swap_macos_ctrl_cmd) \
-  X(swap_macos_ctrl_cmd_hint) \
   X(stream_swap_ctrl_cmd) \
   X(microphone_windows_enable) \
   X(receive_microphone) \
@@ -1858,8 +1850,6 @@ inline constexpr const char* kSlintLiterals[] = {
   X(ip_only_id_disabled) \
   X(console_ip_only_unsupported) \
   X(ip_only_apply_failed) \
-  X(swap_remote_ctrl_cmd) \
-  X(swap_remote_ctrl_cmd_hint) \
   X(mute_local_audio) \
   X(mute_local_audio_failed) \
   X(use_remote_cursor) \
@@ -1916,7 +1906,8 @@ inline constexpr const char* kSlintLiterals[] = {
   X(server_reuse) \
   X(server_switch_failed) \
   X(server_tls) \
-  X(server_recovery)
+  X(server_recovery) \
+  X(invert_wheel)
 
 }  // namespace localization
 }  // namespace crossdesk

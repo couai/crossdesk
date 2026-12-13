@@ -131,7 +131,7 @@ private:
                    bool gallery_window);
   bool DeleteGroup(const std::string& name);
   void ReleasePressedInput(bool preserve_local_ui = false);
-  void ReleasePressedMouseButtons(bool relative = false);
+  void ReleasePressedMouseButtons(bool relative = false, int only_button = 0);
   void EndGameMouse(StreamView& view);
   bool FlushGameMouseMotion(StreamView& view);
   void ReleaseControl(bool preserve_local_ui = false);
@@ -182,7 +182,6 @@ private:
   void UpdateLocalization();
   void ResetSettingsUi(bool gallery_window = false);
   bool SaveClipboardSyncSetting(bool enabled);
-  void SyncMacosModifierSwapSetting();
   bool ValidateSelfHostedSettingsFromUi(bool gallery_window = false);
   bool SaveSettingsFromUi(bool gallery_window = false);
   bool PersistSettingsFromUi(bool gallery_window);

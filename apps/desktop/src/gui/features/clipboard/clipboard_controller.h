@@ -71,7 +71,8 @@ public:
                    PeerEventHandler* source);
   void ForgetWeb(const std::string& remote_id);
   void RevokeSessionFileOffers(const std::string& remote_id);
-  void SetFileSupport(const std::string& remote_id, PeerEventHandler* source, bool supported);
+  void SetFileSupport(const std::string& remote_id, PeerEventHandler* source, bool supported,
+                      bool folders);
   void ReceiveFiles(const char* data, size_t size, const std::string& remote_id,
                     PeerEventHandler* source);
   struct TextSyncError {
@@ -101,6 +102,8 @@ private:
   void ClearFileOffer();
   void RevokeFileOffers();
   void ApplyPendingWrite();
+  uint64_t LocalChangeCount() const;
+  void ApplyUnfocusedCopies();
   void ResetLocalSamples(bool enabled);
   void RecordLocalText(std::string text, uint64_t sequence);
   bool TryQueueRemoteText(uint64_t generation, std::string text,
@@ -121,11 +124,17 @@ private:
   GuiRuntime &owner_;
   uint32_t event_type_ = 0;
   std::atomic<bool> events_enabled_{false};
+#if defined(__linux__) && !defined(__OHOS__)
+  // Only used when the video backend has no native clipboard sequence.
+  std::atomic<uint64_t> sdl_clipboard_changes_{0};
+#endif
   // Zero disables content. A fresh generation on resume rejects callbacks that
   // started before a pause, including a pause followed immediately by resume.
   std::atomic<uint64_t> sync_generation_{0};
   uint64_t next_sync_generation_ = 0;  // UI thread only
   std::mutex pending_mutex_;
+  // Network to UI, under pending_mutex_. No clipboard content is retained.
+  std::unordered_map<std::string, uint64_t> unfocused_copies_;
   std::deque<std::function<void(std::optional<std::string>)>> pending_reads_;
   struct PendingWrite {
     std::string text, remote_id;
@@ -143,7 +152,7 @@ private:
   size_t oversized_text_bytes_ = 0;
   // UI thread. A reconnect may replace the session for the same device.
   std::unordered_set<std::string> pending_text_devices_;
-  // A device resuming sync skips the OS copy that was current at enable time.
+  // Skip the local copy superseded by this device or current when sync resumed.
   std::unordered_map<std::string, uint64_t> excluded_text_changes_;
   std::mutex web_sessions_mutex_;
   std::unordered_map<std::string, std::shared_ptr<WebSession>> web_sessions_;
@@ -153,9 +162,10 @@ private:
   std::vector<std::string> last_files_;
   // No sample until the first eligible peer establishes a local baseline.
   std::optional<uint64_t> sampled_change_;
+  bool read_interrupted_ = false;
   struct PausedText {
-    // Zero denotes a previously sampled clipboard without an OS change counter.
     std::optional<uint64_t> change;
+    bool had_sample = false;
     bool external_copy = false;
     std::unordered_set<std::string> devices;
   } paused_text_;

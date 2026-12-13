@@ -140,6 +140,13 @@
     <string name="text_5440f7424f2865bf" formatted="false">"資料"</string>
     <string name="text_94244f41d0a41378" formatted="false">"檔案儲存失敗，請重試"</string>
     <string name="text_2553a785fef2a405" formatted="false">"檔案已儲存"</string>
+    <string name="text_f3c32e652f6592d1" formatted="false">"檔案傳輸"</string>
+    <string name="text_f35129ee041021b1" formatted="false">"等待傳送"</string>
+    <string name="text_f28461bb49c85647" formatted="false">"已完成"</string>
+    <string name="text_28384d7afd2e4fa6" formatted="false">"失敗"</string>
+    <string name="text_6bdb4435095e5d28" formatted="false">"正在儲存…"</string>
+    <string name="text_98bf23eaa25755d3" formatted="false">"已處理 {0}/{1} 項"</string>
+    <string name="text_7a8c946f6070b30c" formatted="false">"{0} 項失敗"</string>
     <string name="text_d573b3f9a810ea04" formatted="false">"檔案選擇已超時，會話已結束"</string>
     <string name="text_985a5c380be49f4f" formatted="false">"文字超過 128 KB"</string>
     <string name="text_f33ac04eece6a6a6" formatted="false">"斷開"</string>
@@ -235,6 +242,7 @@
     <string name="text_dffd0c12b8f27247" formatted="false">"虛擬滑鼠"</string>
     <string name="text_f19f31f1b0abe41d" formatted="false">"固定虛擬滑鼠指標"</string>
     <string name="text_0650ffea68a34cf3" formatted="false">"固定指標"</string>
+    <string name="text_2e567e3045bf92aa" formatted="false">"反轉滾輪方向"</string>
     <string name="text_537f1d58c460e682" formatted="false">"拖動虛擬滑鼠"</string>
     <string name="text_62c199f37bf95869" formatted="false">"被控端已透過組合鍵解除隱私屏。點選“鎖定”將重新開啟隱私屏，並禁止本機使用組合鍵解鎖。"</string>
     <string name="text_a569ce729c1d6e19" formatted="false">"被控端版本過低，請升級到最新版本。"</string>
@@ -431,11 +439,14 @@
     <string name="text_8d6b894fd86867bb" formatted="false">"請檢查區域網路、本機名稱解析與網路權限"</string>
     <string name="text_fda0e5d87bac4091" formatted="false">"遊戲模式"</string>
     <string name="text_75c4de70c1d973bd" formatted="false">"退出遊戲模式"</string>
+    <string name="text_c82836c9ca9b3b38" formatted="false">"按 Ctrl+Alt+Enter 或輕點懸浮球釋放滑鼠"</string>
+    <string name="text_8e12e4cc7831176f" formatted="false">"無法擷取遊戲滑鼠"</string>
     <string name="text_c8f69c743398c634" formatted="false">"編輯遊戲按鍵"</string>
     <string name="text_66dadd5c95cfa114" formatted="false">"遊戲按鍵"</string>
     <string name="text_a1d97a75d8ac35a1" formatted="false">"佈局方案"</string>
     <string name="text_4891f08cd3ff1895" formatted="false">"複製配置"</string>
     <string name="text_48952d45d053879f" formatted="false">"新增按鍵"</string>
+    <string name="text_d536afe77907ed12" formatted="false">"上下切換編輯列"</string>
     <string name="text_0d0cbac2eee54113" formatted="false">"重新命名"</string>
     <string name="text_1eab42ae106362d7" formatted="false">"請使用較短且不重複的名稱"</string>
     <string name="text_ad676972388dd903" formatted="false">"輕點選取，雙指縮放，再點編輯"</string>

@@ -140,6 +140,13 @@
     <string name="text_5440f7424f2865bf" formatted="false">"Dados"</string>
     <string name="text_94244f41d0a41378" formatted="false">"Falha ao salvar o arquivo, tente novamente"</string>
     <string name="text_2553a785fef2a405" formatted="false">"Arquivo salvo"</string>
+    <string name="text_f3c32e652f6592d1" formatted="false">"Transferências de arquivos"</string>
+    <string name="text_f35129ee041021b1" formatted="false">"Na fila"</string>
+    <string name="text_f28461bb49c85647" formatted="false">"Concluído"</string>
+    <string name="text_28384d7afd2e4fa6" formatted="false">"Falhou"</string>
+    <string name="text_6bdb4435095e5d28" formatted="false">"Salvando…"</string>
+    <string name="text_98bf23eaa25755d3" formatted="false">"Processados: {0}/{1}"</string>
+    <string name="text_7a8c946f6070b30c" formatted="false">"Falhas: {0}"</string>
     <string name="text_d573b3f9a810ea04" formatted="false">"A seleção do arquivo expirou e a sessão foi encerrada"</string>
     <string name="text_985a5c380be49f4f" formatted="false">"O texto excede 128 KB"</string>
     <string name="text_f33ac04eece6a6a6" formatted="false">"Desconectar"</string>
@@ -235,6 +242,7 @@
     <string name="text_dffd0c12b8f27247" formatted="false">"Rato virtual"</string>
     <string name="text_f19f31f1b0abe41d" formatted="false">"Fixar o ponteiro do mouse virtual"</string>
     <string name="text_0650ffea68a34cf3" formatted="false">"Fixar ponteiro"</string>
+    <string name="text_2e567e3045bf92aa" formatted="false">"Inverter rolagem"</string>
     <string name="text_537f1d58c460e682" formatted="false">"Mover o mouse virtual"</string>
     <string name="text_62c199f37bf95869" formatted="false">"A tela de privacidade remota foi desbloqueada usando o atalho local. Bloqueie-o novamente para restaurar a privacidade e desativar o desbloqueio de atalhos locais."</string>
     <string name="text_a569ce729c1d6e19" formatted="false">"A versão controlada é muito baixa, atualize para a versão mais recente."</string>
@@ -431,11 +439,14 @@
     <string name="text_8d6b894fd86867bb" formatted="false">"Verifique a rede local, a resolução de nomes e as permissões de rede"</string>
     <string name="text_fda0e5d87bac4091" formatted="false">"Modo de jogo"</string>
     <string name="text_75c4de70c1d973bd" formatted="false">"Sair do modo de jogo"</string>
+    <string name="text_c82836c9ca9b3b38" formatted="false">"Pressione Ctrl+Alt+Enter ou toque no botão flutuante para liberar o mouse"</string>
+    <string name="text_8e12e4cc7831176f" formatted="false">"Não foi possível capturar o mouse para o jogo"</string>
     <string name="text_c8f69c743398c634" formatted="false">"Editar controles do jogo"</string>
     <string name="text_66dadd5c95cfa114" formatted="false">"Controles de jogo"</string>
     <string name="text_a1d97a75d8ac35a1" formatted="false">"Perfis de layout"</string>
     <string name="text_4891f08cd3ff1895" formatted="false">"Duplicar layout"</string>
     <string name="text_48952d45d053879f" formatted="false">"Adicionar botão"</string>
+    <string name="text_d536afe77907ed12" formatted="false">"Mover a barra de edição para cima ou para baixo"</string>
     <string name="text_0d0cbac2eee54113" formatted="false">"Renomear"</string>
     <string name="text_1eab42ae106362d7" formatted="false">"Use um nome curto e único"</string>
     <string name="text_ad676972388dd903" formatted="false">"Toque para selecionar, ajuste o tamanho com dois dedos e toque de novo para editar"</string>

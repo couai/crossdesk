@@ -140,6 +140,13 @@
     <string name="text_5440f7424f2865bf" formatted="false">"Daten"</string>
     <string name="text_94244f41d0a41378" formatted="false">"Das Speichern der Datei ist fehlgeschlagen. Bitte versuchen Sie es erneut"</string>
     <string name="text_2553a785fef2a405" formatted="false">"Datei gespeichert"</string>
+    <string name="text_f3c32e652f6592d1" formatted="false">"Dateiübertragungen"</string>
+    <string name="text_f35129ee041021b1" formatted="false">"In Warteschlange"</string>
+    <string name="text_f28461bb49c85647" formatted="false">"Abgeschlossen"</string>
+    <string name="text_28384d7afd2e4fa6" formatted="false">"Fehlgeschlagen"</string>
+    <string name="text_6bdb4435095e5d28" formatted="false">"Wird gespeichert…"</string>
+    <string name="text_98bf23eaa25755d3" formatted="false">"Verarbeitet: {0}/{1}"</string>
+    <string name="text_7a8c946f6070b30c" formatted="false">"Fehlgeschlagen: {0}"</string>
     <string name="text_d573b3f9a810ea04" formatted="false">"Zeitüberschreitung bei der Dateiauswahl und Sitzung beendet"</string>
     <string name="text_985a5c380be49f4f" formatted="false">"Der Text ist größer als 128 KB"</string>
     <string name="text_f33ac04eece6a6a6" formatted="false">"Trennen"</string>
@@ -235,6 +242,7 @@
     <string name="text_dffd0c12b8f27247" formatted="false">"Virtuelle Maus"</string>
     <string name="text_f19f31f1b0abe41d" formatted="false">"Virtuellen Mauszeiger fixieren"</string>
     <string name="text_0650ffea68a34cf3" formatted="false">"Zeiger fixieren"</string>
+    <string name="text_2e567e3045bf92aa" formatted="false">"Scrollrichtung umkehren"</string>
     <string name="text_537f1d58c460e682" formatted="false">"Virtuelle Maus verschieben"</string>
     <string name="text_62c199f37bf95869" formatted="false">"Der Remote-Datenschutzbildschirm wurde über die lokale Verknüpfung entsperrt. Sperren Sie es erneut, um die Privatsphäre wiederherzustellen und das Entsperren lokaler Verknüpfungen zu deaktivieren."</string>
     <string name="text_a569ce729c1d6e19" formatted="false">"Die kontrollierte Version ist zu niedrig, bitte aktualisieren Sie auf die neueste Version."</string>
@@ -431,11 +439,14 @@
     <string name="text_8d6b894fd86867bb" formatted="false">"Lokales Netz, lokale Namensauflösung und Netzwerkrechte prüfen"</string>
     <string name="text_fda0e5d87bac4091" formatted="false">"Spielmodus"</string>
     <string name="text_75c4de70c1d973bd" formatted="false">"Spielmodus beenden"</string>
+    <string name="text_c82836c9ca9b3b38" formatted="false">"Drücke Ctrl+Alt+Enter oder tippe auf die schwebende Taste, um die Maus freizugeben"</string>
+    <string name="text_8e12e4cc7831176f" formatted="false">"Spielmaus konnte nicht erfasst werden"</string>
     <string name="text_c8f69c743398c634" formatted="false">"Spielsteuerung bearbeiten"</string>
     <string name="text_66dadd5c95cfa114" formatted="false">"Spielsteuerung"</string>
     <string name="text_a1d97a75d8ac35a1" formatted="false">"Layoutprofile"</string>
     <string name="text_4891f08cd3ff1895" formatted="false">"Layout duplizieren"</string>
     <string name="text_48952d45d053879f" formatted="false">"Taste hinzufügen"</string>
+    <string name="text_d536afe77907ed12" formatted="false">"Bearbeitungsleiste nach oben oder unten verschieben"</string>
     <string name="text_0d0cbac2eee54113" formatted="false">"Umbenennen"</string>
     <string name="text_1eab42ae106362d7" formatted="false">"Kurzen, eindeutigen Namen eingeben"</string>
     <string name="text_ad676972388dd903" formatted="false">"Antippen zum Auswählen, mit zwei Fingern skalieren, erneut antippen zum Bearbeiten"</string>
