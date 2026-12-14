@@ -20,7 +20,7 @@ import { SettingsDialog, SettingsButton, SettingsSelect, SettingsGroup, Settings
 import { GallerySettings } from "gallery_settings.slint";
 import { TemporaryPasswordDialog } from "temporary_password_dialog.slint";
 import { GroupFilter } from "group_filter.slint";
-import { ScrollView } from "std-widgets.slint";
+import { CheckBox, ScrollView } from "std-widgets.slint";
 import { RoundedLineEdit } from "rounded_line_edit.slint";
 import { AnnouncementItem, MessagePanel, MessageStrings } from "message_panel.slint";
 import { FontAwesomeIcons, IconButton, CompactComboBox, ImGuiCheckBox, CompactButton, PrimaryButton, SecondaryButton, ToggleSwitch, MiniToggleSwitch, SectionTitle, DialogSurface, ImGuiFontStyle, ControlStyle, ButtonStyle } from "common.slint";
@@ -224,6 +224,8 @@ export global UiStrings {
     in-out property <string> server-reuse;
     in-out property <string> self-hosted: "Self-hosted server";
     in-out property <string> autostart: "Start with system";
+    in-out property <string> keep-awake: "Keep computer awake";
+    in-out property <string> keep-awake-hint;
     in-out property <string> daemon: "Run in background";
     in-out property <string> save-remote-previews: "Save remote screen previews";
     in-out property <string> unknown-platform: "Unknown platform";
@@ -231,6 +233,8 @@ export global UiStrings {
     in-out property <string> auto-virtual-display: "Create a virtual display when no monitor is connected";
     in-out property <string> privacy-mode: "Privacy screen mode";
     in-out property <string> mute-local-audio: "Sound on controller only";
+    in-out property <string> capture-all-audio-outputs: "Capture all audio outputs";
+    in-out property <string> capture-all-audio-outputs-hint;
     in-out property <string> privacy-on-connect: "Privacy screen on connect";
     in-out property <string> lock-on-disconnect: "Lock screen on disconnect";
     in-out property <string> file-save-path: "File save path";
@@ -1019,6 +1023,8 @@ export component MainWindow inherits Window {
     in property <[string]> language-options;
     in-out property <int> theme-index: 0;
     in property <[string]> theme-options;
+    in property <[string]> keep-awake-options;
+    in-out property <int> keep-awake-index: 0;
     in property <[string]> slint-backend-options;
     in-out property <int> slint-backend-index: 0;
     in-out property <int> codec-index: 0;
@@ -1053,6 +1059,8 @@ export component MainWindow inherits Window {
     // Show the preference on every platform; only adapted hosts can change it.
     in property <bool> mute-local-audio-available: false;
     in-out property <bool> mute-local-audio: false;
+    in property <bool> capture-all-audio-outputs-available: false;
+    in-out property <bool> capture-all-audio-outputs: false;
     in property <bool> privacy-setting-available: false;
     in-out property <bool> privacy-on-connect-enabled: false;
     in-out property <bool> privacy-local-unlock-allowed: true;
@@ -1259,16 +1267,20 @@ export component MainWindow inherits Window {
     private property <string> password-device-id;
     private property <string> password-device-name;
     private property <bool> edit-lock-password;
+    private property <bool> edit-windows-lock;
+    private property <bool> edit-blank-password;
     private property <string> edited-password;
     private property <string> edit-password-error;
-    callback save-recent-password(string, bool, string) -> string;
+    callback save-recent-password(string, bool, string, bool) -> string;
     changed password-device-id => {
         root.edited-password = "";
+        root.edit-blank-password = false;
         root.edit-password-error = "";
     }
     function save-edited-password() {
-        if root.password-device-id == "" || root.edited-password == "" { return; }
-        root.edit-password-error = root.save-recent-password(root.password-device-id, root.edit-lock-password, root.edited-password);
+        if root.password-device-id == "" || (root.edited-password == "" && !root.edit-blank-password) { return; }
+        root.edit-password-error = root.save-recent-password(root.password-device-id, root.edit-lock-password,
+            root.edited-password, root.edit-blank-password);
         if root.edit-password-error == "" { root.password-device-id = ""; }
     }
     private property <string> alias-remote-id: "";
@@ -2297,6 +2309,7 @@ export component MainWindow inherits Window {
                                         root.delete-open = true;
                                     } else if (action == 2 || action == 3) && !connection.incoming {
                                         root.edit-lock-password = action == 3;
+                                        root.edit-windows-lock = action == 3 && connection.platform == "windows";
                                         root.password-device-name = connection.display-name;
                                         root.password-device-id = connection.remote-id;
                                     } else if action == 1 && !connection.incoming {
@@ -3046,17 +3059,27 @@ export component MainWindow inherits Window {
                     wrap: word-wrap; color: WorkbenchStyle.muted-text; font-size: 12px; }
                 password-editor := RoundedLineEdit {
                     input-type: InputType.password; text <=> root.edited-password;
+                    enabled: !root.edit-blank-password;
                     placeholder-text: GalleryStrings.texts[193];
                     normal-outline-color: root.edit-password-error != "" ? UiSurface.error : UiSurface.edge;
                     edited => { root.edit-password-error = ""; }
                     accepted => { root.save-edited-password(); }
+                }
+                if root.edit-windows-lock: CheckBox {
+                    text: GalleryStrings.texts[293];
+                    checked <=> root.edit-blank-password;
+                    toggled => {
+                        root.edit-password-error = "";
+                        if self.checked { root.edited-password = ""; }
+                        else { password-editor.focus(); }
+                    }
                 }
                 if root.edit-password-error != "": Text {
                     text: root.edit-password-error; wrap: word-wrap; color: UiSurface.error; font-size: 12px;
                 }
                 HorizontalLayout { spacing: 8px; alignment: end;
                     SecondaryButton { text: UiStrings.cancel; clicked => { root.password-device-id = ""; } }
-                    PrimaryButton { text: UiStrings.save; enabled: root.edited-password != "";
+                    PrimaryButton { text: UiStrings.save; enabled: root.edited-password != "" || root.edit-blank-password;
                         clicked => { root.save-edited-password(); } }
                 }
             }
@@ -3910,6 +3933,7 @@ export component MainWindow inherits Window {
                         SettingsGroup {
                             title: GalleryStrings.texts[120];
                             rows: 6 + (root.privacy-mode-options.length > 0 ? 1 : 0) + (root.mute-local-audio-available ? 1 : 0)
+                                + (root.capture-all-audio-outputs-available ? 1 : 0)
                                 + (root.vb-cable-setup-visible ? 1 : 0)
                                 + (root.mac-permission-settings-visible ? 1 : 0)
                                 + (root.portable-service-settings-visible ? 1 : 0);
@@ -3921,6 +3945,13 @@ export component MainWindow inherits Window {
                                 }
                             }
                             if root.mute-local-audio-available: SettingsToggleRow { label: UiStrings.mute-local-audio; checked <=> root.mute-local-audio; }
+                            if root.capture-all-audio-outputs-available: SettingsHintToggleRow {
+                                label: UiStrings.capture-all-audio-outputs;
+                                checked <=> root.capture-all-audio-outputs;
+                                hover-changed(show, px, py) => {
+                                    root.update-toggle-hint(UiStrings.capture-all-audio-outputs-hint, show, px, py);
+                                }
+                            }
                             if root.vb-cable-setup-visible: SettingsRow {
                                 label: UiStrings.receive-microphone;
                                 label-reserve: cable-setup.width + 24px;
@@ -3988,7 +4019,24 @@ export component MainWindow inherits Window {
                             }
                         }
                         SettingsGroup {
-                            title: GalleryStrings.texts[123]; rows: 2;
+                            title: GalleryStrings.texts[123];
+                            rows: 2 + (root.keep-awake-options.length > 0 ? 1 : 0);
+                            if root.keep-awake-options.length > 0: SettingsHintArea {
+                                hover-changed(show, px, py) => {
+                                    root.update-toggle-hint(UiStrings.keep-awake-hint, show, px, py);
+                                }
+                                SettingsRow {
+                                    width: parent.width; label: UiStrings.keep-awake;
+                                    label-reserve: awake-select.width + 28px;
+                                    awake-select := SettingsSelect {
+                                        x: parent.width - self.width - 12px; y: 4px; width: 196px;
+                                        accessible-label: UiStrings.keep-awake;
+                                        accessible-description: UiStrings.keep-awake-hint;
+                                        model: root.keep-awake-options;
+                                        current-index <=> root.keep-awake-index;
+                                    }
+                                }
+                            }
                             if !root.autostart-system-managed: SettingsToggleRow { label: UiStrings.autostart; checked <=> root.autostart-enabled; enabled: root.autostart-available && !root.settings-session-active; }
                             if root.autostart-system-managed: SettingsToggleRow {
                                 label: UiStrings.autostart;

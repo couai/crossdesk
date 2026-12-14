@@ -12,6 +12,10 @@ Start with [download and installation](../README.md#download). This guide covers
 
 Windows Setup prepares the Amyuni virtual display driver and standard VB-CABLE, reusing drivers already on the host. CrossDesk attaches a virtual monitor when a headless session or privacy mode needs one. The portable edition prepares the drivers on first use.
 
+Windows may switch the default output to the virtual cable when installing VB-CABLE. CrossDesk tries to restore your previous output. If the driver requires a restart, open CrossDesk under the same account after restarting Windows to complete the check. If you ran the installer with a different administrator account, check the output for your usual account manually.
+
+**No local sound after installation or an update?** Open Windows **Settings → System → Sound → Output**. If the output switched to `CABLE Input` or `CABLE In 16ch`, select your usual headphones or speakers. If only calls are silent, open **More sound settings → Playback**, right-click the device and select **Set as Default Communication Device**.
+
 Linux provides two standalone packages per architecture. **Choose one**:
 
 | Package | Intended use |
@@ -165,7 +169,9 @@ Turning on **View only** releases held keys and mouse buttons, stops microphone 
 
 When a controller connects, the host shows **Controlled** and the number of connected devices to the left of the **☰** menu in the upper-right corner of the main window. Select **Controlled** to open a dropdown listing the controllers. From there you can send a file or disconnect a session. Click outside the dropdown or press Esc to close it.
 
-Desktop clients sync copied text and files in both directions by default. **Settings → General → Privacy → Clipboard sync** controls clipboard access for all connections on this computer. When it is on, use the session toolbar to turn sync on or off for the current device. CrossDesk remembers this choice when you reconnect. Turning sync off for a device revokes its outstanding file offers. Turn it back on to share the next copy without reconnecting. Configure the receiving directory under **Settings → General → File Save Path**. Closing the main window hides it and keeps the app running; use the system tray or menu-bar exit command to quit completely.
+Desktop clients sync copied text, images, and files in both directions by default. **Settings → General → Privacy → Clipboard sync** controls clipboard access for all connections on this computer. When it is on, use the session toolbar to turn sync on or off for the current device. CrossDesk remembers this choice when you reconnect. Turning sync off for a device revokes its outstanding image and file offers. Turn it back on to share the next copy without reconnecting. Configure the receiving directory under **Settings → General → File Save Path**. Closing the main window hides it and keeps the app running; use the system tray or menu-bar exit command to quit completely.
+
+To **paste a screenshot**, update the desktop app on both computers to a version that supports image clipboard sync on Windows, macOS, or Linux. Copy a screenshot to the clipboard on one computer. On the other, press `Ctrl+V` (`⌘V` on macOS) in an app that accepts images. You can skip saving the screenshot to a file. CrossDesk shares the image details first and transfers the PNG when you paste or an app reads the image. Clipboard managers can also trigger a download. Pasting images on Linux works without FUSE. PNG files copied in a file manager still transfer as files.
 
 Windows, macOS, and Linux desktop clients support bidirectional file copy and paste when both ends use a version with on-demand pasting. Copy files in the system file manager and return to the current remote session to synchronize the file list only. The transfer starts when you paste on the other computer, using the context menu or `Ctrl+V` on Windows/Linux and `⌘V` in macOS Finder. A compact receiving progress card appears on the destination computer, and the original paste continues automatically after downloading; no second paste is needed. You can also copy remotely and paste locally without opening the transfer window.
 
@@ -191,7 +197,9 @@ For H.265, Windows can use Media Foundation. CUDA-enabled Windows and Linux x86-
 
 Network statistics show the platform and CrossDesk version for both the controller and the host. Capture Method shows how the host captures its screen, such as DXGI or ScreenCaptureKit. The host encoder and controller decoder show the codecs actually in use, including software fallback. These details can help diagnose video performance. “—” means the information is unavailable or the host version does not support reporting it.
 
-On a Windows 11 host, turn on the speaker in the session toolbar to hear apps, including those routed to VB-CABLE. With **Sound on controller only** enabled, you can keep your usual Windows default output. CrossDesk mutes speakers and headphones while keeping standard VB-CABLE available for remote microphone sharing. If Windows cannot start cross-device capture, you can hear only the default output.
+Turn on the speaker in the controller’s session toolbar to hear the Windows host’s default playback device. To hear apps routed separately to headphones, VB-CABLE, or other devices, enable **Settings → General → Privacy → Capture all audio outputs** on the host and save. This option appears on Windows systems that support capture across devices. Saving also updates active sessions. If capture across devices fails to start, CrossDesk falls back to the default output.
+
+Mixing software can route microphone audio to a playback device. Anyone listening to that output can hear the microphone even when microphone forwarding is off. If you hear unexpected microphone audio, turn off **Capture all audio outputs** and save. If you still hear it, check whether the mixer routes the microphone to the default playback device. To stop listening to all remote audio immediately, turn off the speaker in the controller’s toolbar.
 
 <a id="microphone-forwarding"></a>
 
@@ -200,10 +208,10 @@ On a Windows 11 host, turn on the speaker in the session toolbar to hear apps, i
 Use your microphone in a call, recording, or browser app on the remote computer. The host needs a Windows, macOS, or Linux desktop version of CrossDesk that supports microphone forwarding. You can also share from an Android, iOS, or HarmonyOS phone or tablet.
 
 1. **On the controller**, connect and click the microphone icon in the session toolbar. On mobile, open the floating session menu and tap **Share microphone**. Allow CrossDesk to use the microphone if prompted. CrossDesk uses the controller’s default audio input.
-2. **On the host**, open the app you want to use. When the first controller connects to a Windows host, CrossDesk selects `CABLE Output` as the default recording and communications microphone. Apps can use the system default. In apps configured for a specific microphone, select the device listed below. After enabling sharing on the controller, speak into its microphone and check that the host app’s input meter moves.
+2. **On the host**, open the app you want to use. Connecting to a Windows host leaves its default microphone unchanged. CrossDesk selects `CABLE Output` as the default recording and communications microphone only when it starts receiving shared microphone audio. Apps can use the system default or the device listed below. Speak into the controller’s microphone and check that the host app’s input meter moves.
 3. **To stop sharing**, click the microphone icon again or disconnect. On mobile, entering the background or switching to view-only mode also stops sharing. Tap the microphone control to share again. Sharing starts off in every new session. One controller at a time can share a microphone with a host. The speaker button separately controls the audio you hear from the host.
 
-When the last controller disconnects, CrossDesk restores the Windows host’s previous default microphones. If you chose a different default microphone during the session, CrossDesk keeps your selection.
+When sharing stops or the controller sharing its microphone disconnects, CrossDesk restores the Windows host’s previous default microphones, even if other controllers remain connected. If you chose a different default microphone while sharing, CrossDesk keeps your selection.
 
 | Host | Microphone to select in the host app | First-time setup |
 | --- | --- | --- |
@@ -315,12 +323,14 @@ Open **☰ → Settings** in the top-right corner, choose **General / DeskHub**,
 | Force Relay | When off, automatically select a connection path with P2P and TURN relay fallback; when on, use relay connections only |
 | Save remote screen previews | On by default. When disabled, the thumbnail area shows the remote device’s platform and existing previews are cleared; connection records and passwords are preserved |
 | Sound on controller only | Off by default. Enable and save on the host. Muting starts with the first listener and ends when the last listener stops or disconnects. Windows mutes active playback devices, including devices connected while listening, and leaves standard VB-CABLE available. Linux mutes the default output. Apps routed to other Linux outputs can still play locally. macOS requires version 14.2 or later and permission to record system audio. |
+| Capture all audio outputs | Available on supported Windows hosts. Off by default, so only the default playback device is shared. Enable to include other outputs, including virtual audio devices. This setting does not change which devices are muted locally. |
 | Privacy screen on connect | Off by default. Enable it to turn on the privacy screen when a controller connects. The controller can also toggle it from the session toolbar. |
 | Privacy screen mode | Windows x64 and macOS default to **Privacy notice** and also offer **Black screen**. On a Windows x86 host, only **Turn off physical displays** is selectable. The other two modes appear dimmed. Select **Turn off physical displays** and save to use it the next time privacy starts. Windows uses the CrossDesk virtual display driver and macOS 14 or later uses a virtual display. Ending privacy or disconnecting restores the displays. Linux X11 always uses **Black screen** and has no mode selector. Wayland sessions currently do not support privacy screens. |
 | Allow privacy screen unlock while controlled | Lets someone at the computer exit the privacy screen with the local keyboard shortcut. Applies to every privacy screen mode. |
 | Lock screen on disconnect | Off by default. When enabled, CrossDesk requests a desktop lock after the last controller disconnects, on desktops that support locking. When disabled, desktop, Android, iOS, and HarmonyOS controllers can choose **Lock and disconnect** for this session when the host supports it and no other controller is connected. |
-| Network proxy | In Network settings, select the system proxy or enter a manual HTTP or SOCKS5 endpoint. Enter credentials separately if needed. Check tests the draft against the ID signaling service. Save applies it to incoming and outgoing ID sessions on this computer. Select No proxy to restore your previous connection policy. |
+| Network proxy | In Network settings, select **Use fixed system proxy** or **Manual setup**. For manual setup, enter an HTTP or SOCKS5 endpoint and any required credentials separately. **Test proxy** checks the current settings against the ID signaling service. **Save** applies them to incoming and outgoing ID sessions on this computer. Saving **No proxy** clears saved manual proxy settings. |
 | Signaling server | Choose Manage to add servers. Select one and save, or switch from the status bar. |
+| Keep computer awake | Under **General → Startup & background**, choose **Disabled** (default), **Only when plugged in**, or **Always**. While enabled, CrossDesk requests that the system stay awake when idle even without a remote connection. The display can still turn off. Quitting CrossDesk releases the request. This setting cannot wake a computer that is already asleep. |
 | Auto Start | Installed Windows Release builds use the same ID and password before and after sign-in, with the GUI attaching to the background service after login. Unavailable in portable and Debug Windows builds. With Auto Start enabled, CrossDesk starts in the system tray at desktop login. Open the main window from the tray. |
 | Enable Daemon | On Windows / macOS / Linux desktops, saving immediately enables or disables restart after an abnormal exit. Normal exit or logoff does not relaunch the app; headless console mode does not use the built-in daemon |
 | File Save Path | Choose where received files are saved |
@@ -328,6 +338,17 @@ Open **☰ → Settings** in the top-right corner, choose **General / DeskHub**,
 With a network proxy enabled, the computer connects to both signaling and the TURN/TCP or TURN/TLS relay through that proxy. The proxy must permit both destinations. A successful check confirms ID signaling connectivity. Relay connectivity is verified when a session starts. HTTP 403 means the proxy refused the displayed target. HTTP 407 means it requires authentication. The default public signaling port is TCP 9099. Self-hosted connections use the configured port.
 
 An existing HTTP proxy keeps its signaling-only behavior after upgrading. To route video, audio, input and files through the proxy, select manual mode and save. System mode reads a fixed proxy endpoint. Networks that require PAC/WPAD or per-destination exceptions need a manual endpoint suitable for both services. A Windows host running before sign-in needs access to the saved endpoint. HTTP Basic and SOCKS5 username/password credentials travel over the client-to-proxy TCP connection. Use these modes over a trusted network.
+
+<details>
+<summary>Windows v1.7.10 shows “ID service reachable” during the proxy test but “Disconnected from server” after saving</summary>
+
+**Test proxy** opens a short-lived connection to check that the signaling service is reachable. After you save the settings, the client still needs to sign in with its device ID. With a self-hosted server and **Use fixed system proxy** or **Manual setup**, v1.7.10 may fail to parse the signaling server address before sign-in.
+
+1. Click **Reconnect**. If the client stays offline, [export diagnostic logs](#feedback). Check `host/minirtc.log` from the time you saved the settings through the reconnect attempt. Without a separate background host, check `minirtc.log` at the root of the ZIP.
+2. If you see only `Websocket transport is unavailable` when reconnecting, look back for `Invalid signaling server address` just after saving. If you find that address error, verify the hostname and port of your self-hosted server. If both are correct, you may have encountered a known issue in v1.7.10. Open **Menu → About → Check for updates** and look for a release that includes the fix.
+3. **Saving “No proxy” clears the manual proxy address, username and saved proxy password.** Only try a direct connection if your network allows it and you can re-enter these settings. Save the change, reconnect to compare the result, then restore your original settings.
+
+</details>
 
 On Android, iOS / iPadOS, and HarmonyOS phones and tablets, open **Settings → Server → Network proxy**. Existing HTTP addresses initially apply only to signaling. To route a remote session, enable **Use proxy for remote sessions**, enter an HTTP or SOCKS5 proxy that permits unauthenticated access, and tap **Done**. Clear the address to restore direct access.
 
@@ -411,6 +432,7 @@ The native iOS, Android and HarmonyOS controllers offer these input modes in the
 
 | To do this | Choose this mode |
 | --- | --- |
+| Update a saved password | Open **…** on the device card in **Recent connections** and select **Edit connection password** or **Edit lock-screen password**. Enter the new password and tap **Save**. This leaves the remote computer’s passwords unchanged. Mobile controllers support automatic unlock for Windows only. For a domain name, first connect successfully with **Save password** selected to verify the device. |
 | Watch without sending input | Tap a recent device card to connect. To watch, choose **View only** from the card’s **More actions (…)** menu, or turn on **View only** in the Remote desktop panel before connecting. During a session, use **View only** in the floating menu to switch modes. Turning it on releases held keys and buttons and pauses remote keyboard, pointer, touch and game input. Pinch to zoom the local view and drag with two fingers to pan while zoomed in. |
 | Move the pointer or click a specific spot | **Relative mouse** moves the pointer like a trackpad. **Absolute mouse** clicks where you tap, including when the mouse bar is visible. |
 | Click a small target precisely | Show the **Virtual mouse**. In relative mode, slide a finger across the video to aim the arrow, then press the virtual left button. |
@@ -423,6 +445,12 @@ The native iOS, Android and HarmonyOS controllers offer these input modes in the
 | Turn continuously with an external mouse on Android | If the host supports relative mouse input, open **Game mode** and move the mouse over the remote picture. Press **Ctrl+Alt+Enter** to toggle capture. You can also use the Back gesture to release the mouse and click the picture to capture it again. |
 
 In either mouse mode, tap to left-click, tap twice to double-click, and slide one finger to move the pointer. To drag a file, hold one finger on it, move it, then lift to drop. Tap with two fingers or use the virtual right button to right-click. A two-finger tap targets the current pointer in relative mode and the midpoint between your fingers in absolute mode. Slide two fingers together to scroll horizontally or vertically, or pinch to zoom the local view. Drag three fingers to pan a zoomed view or reveal an area covered by the keyboard at 1×.
+
+On Android, iOS, iPadOS, and HarmonyOS phones and tablets, open **File transfers** in the floating menu.
+
+- Choose **Send file** to select one or more local files and send them to the computer in order.
+- Choose **Remote files** to browse the computer’s home folder or drives. Open a folder, select up to 256 files, and tap **Download**. Save each completed file from the transfer list. On Android, save before disconnecting. On iOS and iPadOS, you can also share files from `Documents/Received`.
+- View-only mode prevents browsing and starting transfers. If remote browsing is unavailable, open **Controlled** in the computer’s CrossDesk window, select your phone or tablet, and choose **Send file**.
 
 Open **Clipboard** in the floating menu. Type text or tap **Paste from this device**, then **Send text**. Focus the destination on the remote computer and tap **Paste to remote**. To use received text locally, tap **Copy to this device**. Each transfer supports up to 128 KiB of UTF-8 text.
 
@@ -441,7 +469,13 @@ Install the native controller on your iPhone or iPad to access a remote computer
 1. Install from the [App Store](https://apps.apple.com/app/id6828859211), checking the listing for OS requirements. Alternatively, follow the [iOS guide](../apps/ios/README.md) to build and sign with Xcode; current source targets iOS 16+.
 2. Enter a remote ID on the home screen, connect, and enter its password. Successful connections become available in the recent devices list.
 3. When the video appears, aim and click with the virtual mouse, or use absolute mouse mode to tap a target directly. See [touch controls](#mobile-input).
-4. Tap the floating icon to expand the menu, then switch displays, open the keyboard, toggle audio, or send files. Received files are stored in `Documents/Received` and can be exported using the share button beside the transfer status.
+4. Tap the floating icon to expand the menu, then switch displays, open the keyboard, toggle audio, or open **File transfers**. Received files are stored in `Documents/Received` and can be exported using the share button beside the transfer status.
+
+When the iPad session window fills the screen, video and touch input extend to the edges. Floating controls stay inside the safe area. Black bars remain if the remote desktop and screen have different aspect ratios. In a smaller window, the video leaves room for system bars and window controls.
+
+On iPad, the remote screen ignores finger touches while you write with Apple Pencil and for about 0.3 seconds after you lift the tip. A palm that stays on the screen won't trigger a click. On Windows hosts with native pen support, double-tapping the side of the pencil sends `Ctrl+Z` to undo by default. Under **Settings → Apple Pencil → Double-tap**, you can choose redo, switch between brush and eraser (`E`), or select **No action**. To assign another key combination, create a Windows shortcut in **Manage shortcuts**, then select it under **Double-tap**.
+
+When using an external keyboard to control Windows or Linux, turn on **Swap Ctrl and Cmd** in the floating menu. `Command+C` then sends `Ctrl+C`, and `Control` sends `Win` or `Super`. The option is off by default and leaves the on-screen keyboard and saved shortcuts unchanged.
 
 In iOS mouse mode, pinch to zoom and drag with three fingers to pan while zoomed in. Two-finger swipes scroll the remote app. After the first video frame, switching apps can open Picture in Picture when the device and system settings allow it. Tap the PiP window to return to the session. The app follows the system or per-app language; see the [language guide](../localization/README.md).
 
@@ -495,9 +529,13 @@ If Auto Start was enabled in the old version, the upgrade configures unattended 
 
 ### Unlock Windows when connecting
 
-Update both desktop clients and use the installer matching the Windows host’s system architecture. Select **Remember password** when connecting from the controller. If the Windows desktop is locked, the control window asks for the remote Windows account password. If the host has a Windows Hello PIN, select **Use PIN on the Windows sign-in screen**. Enter the PIN on the remote sign-in screen. If Windows is asking for a password, choose **Sign-in options → PIN** first.
+You can connect from a desktop, Android, iOS, iPadOS or HarmonyOS mobile device. Update both clients and use the installer matching the Windows host’s system architecture. Select **Remember password** when connecting from the controller. If the Windows desktop is locked, the control window asks for the remote Windows account password. If the host has a Windows Hello PIN, select **Use PIN on the Windows sign-in screen**. Enter the PIN on the remote sign-in screen. If Windows is asking for a password, choose **Sign-in options → PIN** first.
 
 Select **Sign in automatically next time** to save the password in the controller’s system credential store after Windows accepts it. Future foreground connections can unlock the same device and Windows account automatically. Saving the CrossDesk connection password alone does not save the Windows password. Unlocked desktops, view-only sessions and background DeskHub connections do not show the prompt. Pairing is only required when the host has enabled its trusted-devices-only connection policy.
+
+On phones and tablets, automatic unlock works for both device ID and direct IP connections while the app is in the foreground. The app stores the Windows password separately from the connection password. If you entered a lock-screen password on the device card before linking a Windows account, tap **Unlock** to confirm it on the next locked connection. Select **Sign in automatically next time** to link the account after Windows accepts the password. A different device or Windows account requires confirmation. If Windows rejects a saved password, the app removes it. Sign in manually on the remote screen for that session. Deleting the recent connection also removes its saved Windows password.
+
+If the local Windows account has no password, select **This account has no password** and click **Unlock**. Select **Sign in automatically next time** to try this automatically on future connections. On desktop and mobile controllers, you can also select this option under **… → Edit lock-screen password** on the recent device card. Confirm it the next time you connect to the locked desktop. CrossDesk remembers the choice only after Windows accepts it. If Windows shows a **Sign in** button, click it on the remote screen. This option leaves both the Windows password and the CrossDesk connection password unchanged.
 
 <a id="windows-service-development-update"></a>
 

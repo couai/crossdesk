@@ -405,6 +405,14 @@
     <string name="text_399ee69347726cee" formatted="false">"Grupo"</string>
     <string name="text_88f4625eade235b7" formatted="false">"Cambiar nombre"</string>
     <string name="text_663ba1c006b1f12b" formatted="false">"Editar grupos"</string>
+    <string name="text_fadb1cd6229d3aee" formatted="false">"Editar contraseña de conexión"</string>
+    <string name="text_16626407276da961" formatted="false">"Editar contraseña de desbloqueo"</string>
+    <string name="text_4245a5c3538c7dd2" formatted="false">"Utilice de 1 a 6 letras (A–Z, a–z) o dígitos (0–9)"</string>
+    <string name="text_cf5aed850da24113" formatted="false">"Utilice exactamente 6 letras (A–Z, a–z) o dígitos (0–9). Distingue mayúsculas y minúsculas."</string>
+    <string name="text_98874e2d43f106db" formatted="false">"Conéctate con este nombre de host y marca «Recordar contraseña» para verificar el dispositivo."</string>
+    <string name="text_36e1671c92084544" formatted="false">"Confirma el uso de la contraseña guardada para esta cuenta de Windows"</string>
+    <string name="text_aeb20e126961be55" formatted="false">"No se pudo guardar la contraseña. Comprueba el almacén de credenciales y vuelve a intentarlo."</string>
+    <string name="text_78d080e88e501132" formatted="false">"La próxima vez que te conectes, selecciona «Guardar contraseña» para usar la contraseña de desbloqueo."</string>
     <string name="text_e86ea3f280d920a2" formatted="false">"Desagrupado"</string>
     <string name="text_1e5709f1b7a405da" formatted="false">"Nuevo grupo (opcional)"</string>
     <string name="text_24c9c756f833ce88" formatted="false">"No hay conexiones recientes en este grupo."</string>
@@ -497,4 +505,28 @@
     <string name="text_7f0fc27034b520a0" formatted="false">"Texto remoto copiado"</string>
     <string name="text_2cf2fd55b6881321" formatted="false">"Texto remoto aún no recibido"</string>
     <string name="text_22eedb0c11e246f8" formatted="false">"Desplaza la página remota con dos dedos. Arrastra con tres dedos para mover la imagen ampliada."</string>
+    <string name="text_1bf57f669878ccd8" formatted="false">"La sesión remota de Windows está bloqueada"</string>
+    <string name="text_97fc2b6662998620" formatted="false">"Contraseña de la cuenta de Windows"</string>
+    <string name="text_0ac54aad5a72790d" formatted="false">"Usar el PIN en la pantalla de inicio de sesión de Windows"</string>
+    <string name="text_5c1aeb0a14f91cb4" formatted="false">"Esta cuenta no tiene contraseña"</string>
+    <string name="text_81246e8192d8257f" formatted="false">"Iniciar sesión automáticamente la próxima vez"</string>
+    <string name="text_70fba17fffb72f1a" formatted="false">"Desbloquear"</string>
+    <string name="text_924b2fb6ad4b55d9" formatted="false">"No se pudo enviar la contraseña de Windows."</string>
+    <string name="text_1ed6f914cf7c7f0d" formatted="false">"Windows rechazó la contraseña de la cuenta. Cierre este mensaje para volver a intentarlo o seleccionar el PIN en la pantalla de inicio de sesión remota."</string>
+    <string name="text_6093cc0f76fa7643" formatted="false">"No se pudo actualizar la contraseña de Windows en el almacén local."</string>
+    <string name="text_b11cda782c2e1622" formatted="false">"Guardar en este equipo para desbloquear la cuenta de del dispositivo."</string>
+    <string name="text_6da8ff97c7e512b0" formatted="false">"Completa el desbloqueo en la pantalla de inicio de sesión remota."</string>
+    <string name="text_4421bcd0ad937f6c" formatted="false">"Error al cargar, haga clic para intentarlo de nuevo"</string>
+    <string name="text_114d0f9ac6993d81" formatted="false">"Archivos remotos"</string>
+    <string name="text_4673a23061656125" formatted="false">"Descargar"</string>
+    <string name="text_de7b72a3f8525fba" formatted="false">"Unidades"</string>
+    <string name="text_963f3b5d1c4fa20a" formatted="false">"Subir"</string>
+    <string name="text_aee88743413144a2" formatted="false">"Actualizar"</string>
+    <string name="text_8413b6cec2bea3f4" formatted="false">"Carpeta vacía"</string>
+    <string name="text_6bff6a717a8c4fe8" formatted="false">"Inicio"</string>
+    <string name="text_163a0d24c50fcbf2" formatted="false">"No se pueden explorar los archivos remotos. Envíelos desde el ordenador."</string>
+    <string name="text_45f5dfb2c9262c74" formatted="false">"Error al descargar. Inténtelo de nuevo."</string>
+    <string name="text_589de1433cbfdab4" formatted="false">"Historial de transferencias"</string>
+    <string name="text_990f283d1b1d7b57" formatted="false">"Aún no hay transferencias"</string>
+    <string name="text_95d30bca39245514" formatted="false">"Selección: {0}"</string>
 </resources>

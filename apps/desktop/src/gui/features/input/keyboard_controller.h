@@ -99,9 +99,10 @@ private:
   void ReplayPointer(const DeferredPointer& pointer);
   void QueueAfterPaste(DeferredInput event);
   std::deque<DeferredInput> paste_queue_;
-  std::shared_ptr<ClipboardTextChannels::Receipt> paste_receipt_;
-  std::chrono::steady_clock::time_point paste_deadline_;
+  std::shared_ptr<ClipboardWriteReceipt> paste_receipt_;
+  std::chrono::steady_clock::time_point paste_started_;
   uint64_t paste_generation_ = 0;
+  uint64_t paste_sequence_ = 0;
   int suppressed_paste_key_ = 0;
   void TrackPressedKey(int key_code, bool is_down, uint32_t scan_code,
                        bool extended);

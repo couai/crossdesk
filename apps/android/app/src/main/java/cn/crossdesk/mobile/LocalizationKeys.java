@@ -411,6 +411,14 @@ final class LocalizationKeys {
         IDS.put("分组", R.string.text_399ee69347726cee);
         IDS.put("修改名称", R.string.text_88f4625eade235b7);
         IDS.put("修改分组", R.string.text_663ba1c006b1f12b);
+        IDS.put("修改连接密码", R.string.text_fadb1cd6229d3aee);
+        IDS.put("修改锁屏密码", R.string.text_16626407276da961);
+        IDS.put("请输入 1–6 位英文字母或数字密码", R.string.text_4245a5c3538c7dd2);
+        IDS.put("访问密码必须为 6 位英文字母或数字，区分大小写。", R.string.text_cf5aed850da24113);
+        IDS.put("请先通过此域名连接并勾选「保存密码」，以确认设备身份。", R.string.text_98874e2d43f106db);
+        IDS.put("确认使用已填写的密码解锁此 Windows 账号", R.string.text_36e1671c92084544);
+        IDS.put("无法保存密码，请检查系统凭据库后重试。", R.string.text_aeb20e126961be55);
+        IDS.put("下次连接时请勾选「保存密码」，才能使用锁屏密码。", R.string.text_78d080e88e501132);
         IDS.put("未分组", R.string.text_e86ea3f280d920a2);
         IDS.put("新建分组（可选）", R.string.text_1e5709f1b7a405da);
         IDS.put("该分组暂无近期连接", R.string.text_24c9c756f833ce88);
@@ -503,6 +511,30 @@ final class LocalizationKeys {
         IDS.put("已复制远端文本", R.string.text_7f0fc27034b520a0);
         IDS.put("尚未收到远端文本", R.string.text_2cf2fd55b6881321);
         IDS.put("双指滚动远程页面。放大后可用三指拖动画面。", R.string.text_22eedb0c11e246f8);
+        IDS.put("远端 Windows 已锁屏", R.string.text_1bf57f669878ccd8);
+        IDS.put("Windows 账号密码", R.string.text_97fc2b6662998620);
+        IDS.put("在 Windows 登录界面使用 PIN", R.string.text_0ac54aad5a72790d);
+        IDS.put("此账号未设置密码", R.string.text_5c1aeb0a14f91cb4);
+        IDS.put("下次直接登录", R.string.text_81246e8192d8257f);
+        IDS.put("解锁", R.string.text_70fba17fffb72f1a);
+        IDS.put("无法提交 Windows 密码。", R.string.text_924b2fb6ad4b55d9);
+        IDS.put("Windows 拒绝了账号密码。请关闭此提示，在远端登录界面重试或选择 PIN。", R.string.text_1ed6f914cf7c7f0d);
+        IDS.put("无法更新本机保存的 Windows 密码。", R.string.text_6093cc0f76fa7643);
+        IDS.put("保存在本机，供解锁此设备上的账号时使用。", R.string.text_b11cda782c2e1622);
+        IDS.put("请在远端登录界面完成解锁。", R.string.text_6da8ff97c7e512b0);
+        IDS.put("加载失败，点击重试", R.string.text_4421bcd0ad937f6c);
+        IDS.put("远端文件", R.string.text_114d0f9ac6993d81);
+        IDS.put("下载", R.string.text_4673a23061656125);
+        IDS.put("磁盘", R.string.text_de7b72a3f8525fba);
+        IDS.put("上级目录", R.string.text_963f3b5d1c4fa20a);
+        IDS.put("刷新", R.string.text_aee88743413144a2);
+        IDS.put("空文件夹", R.string.text_8413b6cec2bea3f4);
+        IDS.put("主目录", R.string.text_6bff6a717a8c4fe8);
+        IDS.put("远端不支持文件浏览，请从电脑发送文件。", R.string.text_163a0d24c50fcbf2);
+        IDS.put("下载失败，请重试", R.string.text_45f5dfb2c9262c74);
+        IDS.put("传输记录", R.string.text_589de1433cbfdab4);
+        IDS.put("暂无传输记录", R.string.text_990f283d1b1d7b57);
+        IDS.put("已选 {0} 项", R.string.text_95d30bca39245514);
     }
     private LocalizationKeys() {}
 }

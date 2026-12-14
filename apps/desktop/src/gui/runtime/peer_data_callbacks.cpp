@@ -93,15 +93,17 @@ bool PeerEventHandler::QueueEarlyData(const char* data, size_t size,
                                       const char* label, size_t label_size) {
   if (!direct_bound_) return false;
   auto session = direct_.lock();
-  if (!session || session->closing) return true;
+  if (!session || session->closing || session->failed) return true;
   std::lock_guard lock(early_data_mutex_);
   if (session->authorized) return false;
   // Keep bounded reliable metadata until the manager commits Connected. Mouse,
   // keyboard, clipboard and files never enter this pre-authorization queue.
   if (std::string_view(label, label_size) != owner_.control_data_label_)
     return true;
-  if (size > 8192 || early_data_.size() >= 16 ||
-      early_data_bytes_ + size > 65536) {
+  // A display mode list can exceed the per-frame limit. Keep the total queue
+  // bounded and only allow that exception for HostInfo.
+  if (early_data_.size() >= 16 || size > 65536 - early_data_bytes_ ||
+      (size > 8192 && GuiRuntime::ParseLargeHostInfo(data, size).is_null())) {
     session->failed = true;
     return true;
   }
@@ -117,7 +119,7 @@ void PeerEventHandler::FlushEarlyData() {
     early_data_bytes_ = 0;
   }
   const auto session = direct_.lock();
-  if (!session || !session->authorized || session->closing) return;
+  if (!session || !session->DataAllowed()) return;
   const auto& label = owner_.control_data_label_;
   for (const auto& data : queued)
     OnReceiveDataBuffer(data.data(), data.size(), session->remote_id.data(),
@@ -570,13 +572,19 @@ void PeerEventHandler::OnReceiveDataBuffer(
 
   if (remote_action.type == ControlType::host_infomation) {
     if (source_id == runtime->control_data_label_ || source_id == kWebControlStream) {
-      handler->ClipboardText().SetSupport(remote_id, remote_action.i.supports_chunked_clipboard_text,
-                                          remote_action.i.supports_clipboard_write_ack);
+      // Mobile panels send explicit requests, never a queued desktop copy.
+      // HarmonyOS desktop advertises chunked text, unlike the mobile app.
+      const auto& info = remote_action.i;
+      const bool manual = info.platform == HostPlatform::IOS || info.platform == HostPlatform::Android ||
+          (info.platform == HostPlatform::HarmonyOS && !info.supports_chunked_clipboard_text);
+      handler->ClipboardText().SetSupport(remote_id, info.supports_chunked_clipboard_text,
+                                          info.supports_clipboard_write_ack, manual);
       runtime->transfers_.SetBrowserSupport(handler, remote_id,
           remote_action.i.supports_file_browser, remote_action.i.platform, remote_action.i.supports_file_drag_out);
       runtime->clipboard_.SetFileSupport(remote_id, handler,
           remote_action.i.supports_file_clipboard && remote_action.i.file_clipboard_version == 2,
-          remote_action.i.supports_clipboard_folders);
+          info.supports_clipboard_folders,
+          info.supports_clipboard_images && info.supports_clipboard_write_ack);
     }
     bool is_client_mode = false;
     std::shared_ptr<GuiRuntime::RemoteSession> props;

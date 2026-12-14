@@ -153,24 +153,6 @@ function setup_targets()
         end
         add_includedirs("apps/desktop/src/common", {public = true})
 
-    target("path_manager")
-        set_kind("object")
-        if is_config("CROSSDESK_PORTABLE", true) then
-            add_defines("CROSSDESK_PORTABLE=1")
-        end
-        add_deps("rd_log")
-        add_files("apps/desktop/src/path_manager/*.cpp")
-        if is_os("windows") then
-            add_files("apps/desktop/src/platform/windows/path_backend.cpp")
-            add_syslinks("Shell32", "Ole32", {public = true})
-        elseif is_os("macosx") then
-            add_files("apps/desktop/src/platform/macos/path_backend.cpp")
-        elseif is_os("linux") then
-            add_files("apps/desktop/src/platform/linux/path_backend.cpp")
-        end
-        add_includedirs("apps/desktop/src", {public = true})
-        add_includedirs("apps/desktop/src/path_manager", {public = true})
-
     target("path_manager_portable_test")
         set_kind("binary")
         set_default(false)
@@ -733,12 +715,13 @@ function setup_targets()
         add_files("apps/desktop/src/tools/*.cpp")
         if is_os("windows") then
             add_files("apps/desktop/src/platform/windows/clipboard.cpp",
-                "apps/desktop/src/platform/windows/clipboard_file_offer.cpp")
-            add_syslinks("ole32", "shlwapi", "uuid", {public = true})
+                "apps/desktop/src/platform/windows/clipboard_file_offer.cpp",
+                "apps/desktop/src/platform/windows/clipboard_image.cpp")
+            add_syslinks("ole32", "shlwapi", "uuid", "windowscodecs", "gdi32", {public = true})
         elseif is_os("macosx") then
             add_files("apps/desktop/src/platform/macos/clipboard.mm",
                 "apps/desktop/src/platform/macos/clipboard_file_offer.mm")
-            add_frameworks("CoreServices", {public = true})
+            add_frameworks("CoreServices", "ImageIO", {public = true})
         elseif is_os("linux") then
             add_files("apps/desktop/src/platform/linux/clipboard.cpp",
                 "apps/desktop/src/platform/linux/clipboard_file_offer.cpp",

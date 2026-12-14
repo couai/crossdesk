@@ -457,6 +457,10 @@ inline constexpr TranslationRow kTranslationRows[] = {
   {"连接密码", {"连接密码", "Connection password", "Пароль подключения", "連線密碼", "接続パスワード", "연결 비밀번호", "Verbindungspasswort", "Mot de passe de connexion", "Contraseña de conexión", "Senha de conexão", "Bağlantı parolası", "סיסמת חיבור"}},
   {"连接延时", {"连接延时", "Connection latency", "Задержка соединения", "連線延時", "接続遅延", "연결 지연", "Verbindungslatenz", "Latence de connexion", "Latencia de conexión", "Latência de conexão", "Bağlantı gecikmesi", "השהיית החיבור"}},
   {"连接建立后可调整，需被控端支持。", {"连接建立后可调整，需被控端支持。", "Available when connected to a supported remote device.", "Доступно при подключении к поддерживаемому устройству.", "連線建立後可調整，需被控端支援。", "サポートされているリモート デバイスに接続されている場合に使用できます。", "지원되는 원격 장치에 연결된 경우 사용할 수 있습니다.", "Verfügbar bei Verbindung mit einem unterstützten Remote-Gerät.", "Disponible lors de la connexion à un appareil distant pris en charge.", "Disponible cuando se conecta a un dispositivo remoto compatible.", "Disponível quando conectado a um dispositivo remoto compatível.", "Bağlantı kurulduktan sonra ayarlanabilir. Uzak cihazın bunu desteklemesi gerekir.", "זמין אחרי התחברות למכשיר מרוחק שתומך בכך."}},
+  {"保持唤醒", {"保持唤醒", "Keep computer awake", "Не усыплять ПК", "保持喚醒", "スリープを防ぐ", "절전 모드 방지", "PC wach halten", "Garder le PC actif", "Evitar la suspensión", "Evitar suspensão", "Uyku modunu önle", "מניעת שינה"}},
+  {"没有远程连接时，阻止电脑因空闲进入睡眠。屏幕仍可自动关闭。", {"没有远程连接时，阻止电脑因空闲进入睡眠。屏幕仍可自动关闭。", "Prevent idle sleep when no one is connected. The display can still turn off.", "Не давать компьютеру засыпать при простое без удалённых подключений. Экран может отключаться.", "沒有遠端連線時，防止電腦因閒置而進入睡眠。螢幕仍可自動關閉。", "リモート接続がないときも、操作がない状態でのスリープを防ぎます。画面は自動的にオフになります。", "원격 연결이 없을 때 컴퓨터가 유휴 상태에서 절전 모드로 전환되지 않도록 합니다. 화면은 자동으로 꺼질 수 있습니다.", "Verhindert den automatischen Ruhemodus ohne aktive Fernverbindung. Der Bildschirm kann sich weiterhin ausschalten.", "Empêche la mise en veille automatique sans connexion à distance. L’écran peut toujours s’éteindre.", "Evita que el equipo se suspenda por inactividad sin conexiones remotas. La pantalla puede apagarse.", "Impede a suspensão por inatividade quando não há conexões remotas. A tela ainda pode desligar.", "Uzak bağlantı yokken bilgisayarın boşta kaldığında uykuya geçmesini önler. Ekran yine de kapanabilir.", "מניעת מעבר אוטומטי למצב שינה כשאין חיבורים מרחוק. המסך עדיין יכול להיכבות."}},
+  {"仅接通电源时", {"仅接通电源时", "Only when plugged in", "Только от сети", "僅接上電源時", "電源接続時のみ", "전원 연결 시에만", "Nur im Netzbetrieb", "Sur secteur uniquement", "Solo con corriente", "Somente na tomada", "Yalnızca prize takılıyken", "רק בחיבור לחשמל"}},
+  {"始终", {"始终", "Always", "Всегда", "一律", "常に", "항상", "Immer", "Toujours", "Siempre", "Sempre", "Her zaman", "תמיד"}},
   {"连接断开后锁屏", {"连接断开后锁屏", "Lock screen on disconnect", "Блокировка при отключении", "連線斷開後鎖屏", "切断時のロック画面", "연결 해제 시 잠금 화면", "Bildschirm beim Trennen sperren", "Écran de verrouillage à la déconnexion", "Pantalla de bloqueo al desconectar", "Bloquear tela ao desconectar", "Bağlantı kesilince ekranı kilitle", "נעילת המסך בניתוק"}},
   {"连接时自动开启隐私屏", {"连接时自动开启隐私屏", "Privacy screen on connection", "Приватный экран при подключении", "連線時自動開啟隱私屏", "接続時のプライバシー画面", "연결 시 개인정보 보호 화면", "Datenschutzbildschirm bei Verbindung", "Écran de confidentialité lors de la connexion", "Pantalla de privacidad al conectarse", "Tela de privacidade na conexão", "Bağlanınca gizlilik ekranını otomatik aç", "מסך פרטיות בעת התחברות"}},
   {"连接模式", {"连接模式", "Connection mode", "Режим подключения", "連線模式", "接続モード", "연결 모드", "Verbindungsmodus", "Mode de connexion", "Modo de conexión", "Modo de conexão", "Bağlantı modu", "מצב חיבור"}},
@@ -665,6 +669,8 @@ inline constexpr TranslationRow kTranslationRows[] = {
   {"此配置已启用仅 IP 直连；Linux 无头模式不支持 IP 直连，已停止启动，不会回退到 ID。", {"此配置已启用仅 IP 直连；Linux 无头模式不支持 IP 直连，已停止启动，不会回退到 ID。", "This profile uses IP direct only. Linux headless mode does not support it and will exit without falling back to ID.", "В профиле включён прямой IP. Без графического сеанса он недоступен; запуск завершён без перехода на ID.", "此設定檔已啟用僅 IP 直連；Linux 無頭模式不支援 IP 直連，已停止啟動，不會回退至 ID。", "このプロファイルは IP 直接接続のみです。Linux ヘッドレスモードでは未対応のため、ID に切り替えず終了します。", "이 프로필은 IP 직접 연결만 사용합니다. Linux 헤드리스 모드에서는 지원하지 않아 ID로 전환하지 않고 종료합니다.", "Dieses Profil nutzt nur IP-Direktverbindungen. Der Linux-Headless-Modus unterstützt das nicht und beendet sich ohne ID-Fallback.", "Ce profil utilise uniquement l’IP direct. Le mode Linux sans interface ne le prend pas en charge et s’arrête sans basculer vers l’ID.", "Este perfil solo usa IP directa. Linux sin interfaz no lo admite y se cierra sin recurrir al ID.", "Este perfil só usa IP direto. O modo Linux sem interface não o suporta e será encerrado sem recorrer ao ID.", "Bu profil yalnızca doğrudan IP kullanır. Linux başsız modu bunu desteklemez ve kimlik moduna geçmeden kapanır.", "הפרופיל הזה משתמש בחיבור IP ישיר בלבד. מצב Linux ללא ממשק לא תומך בכך וייסגר ללא מעבר לחיבור לפי מזהה."}},
   {"尚未确认 ID 已停止。", {"尚未确认 ID 已停止。", "ID shutdown was not confirmed.", "Отключение ID не подтверждено.", "尚未確認 ID 已停止。", "ID の停止を確認できません。", "ID 종료를 확인하지 못했습니다.", "ID-Abschaltung nicht bestätigt.", "L’arrêt de l’ID n’a pas été confirmé.", "No se confirmó la desactivación del ID.", "A desativação por ID não foi confirmada.", "Kimliğin durdurulduğu doğrulanmadı.", "עצירת החיבור לפי מזהה לא אומתה."}},
   {"仅在控制端播放音频", {"仅在控制端播放音频", "Sound on controller only", "Звук только на управляющем устройстве", "僅在控制端播放音訊", "操作側だけで音を再生", "제어 기기에서만 소리 재생", "Ton nur am Steuergerät", "Son sur l’appareil de contrôle uniquement", "Sonido solo en el dispositivo de control", "Som só no dispositivo de controle", "Ses yalnızca kontrol cihazında", "שמע במכשיר השולט בלבד"}},
+  {"采集所有音频输出设备", {"采集所有音频输出设备", "Capture all audio outputs", "Захватывать звук со всех выходов", "擷取所有音訊輸出裝置", "すべての音声出力をキャプチャ", "모든 오디오 출력 캡처", "Alle Audioausgänge erfassen", "Capturer toutes les sorties audio", "Capturar todas las salidas de audio", "Capturar todas as saídas de áudio", "Tüm ses çıkışlarını yakala", "לכידת כל יציאות השמע"}},
+  {"关闭时只采集系统默认播放设备的声音。开启后也会采集其他输出，可能包括混音软件转发的麦克风声音。", {"关闭时只采集系统默认播放设备的声音。开启后也会采集其他输出，可能包括混音软件转发的麦克风声音。", "When off, only the default playback device is shared. Turn this on to include other outputs, which may carry microphone audio from a mixer.", "Обычно передаётся только звук с выхода по умолчанию. Если включить эту настройку, будут слышны и другие выходы, в том числе звук микрофона, направленный на них микшером.", "關閉時只擷取系統預設播放裝置的聲音。開啟後也會擷取其他輸出，可能包括混音軟體轉送的麥克風聲音。", "通常はシステムの既定の出力だけを共有します。オンにすると他の出力も共有され、ミキサー経由のマイク音声が含まれる場合があります。", "기본적으로 시스템 기본 출력만 공유합니다. 켜면 다른 출력도 공유하며 믹서를 거친 마이크 소리가 포함될 수 있습니다.", "Standardmäßig wird nur der Standardausgang des Systems übertragen. Bei Aktivierung werden auch andere Ausgänge übertragen, etwa Mikrofonsignale aus einem Audiomixer.", "Seule la sortie par défaut du système est partagée. Activez cette option pour partager les autres sorties, qui peuvent inclure le son du micro transmis par un mixeur.", "Solo se comparte la salida predeterminada del sistema. Activa esta opción para compartir las demás salidas, que pueden incluir el audio del micrófono enviado por un mezclador.", "Por padrão, apenas a saída padrão do sistema é compartilhada. Ative para compartilhar as outras saídas, que podem incluir áudio do microfone enviado por um mixer.", "Normalde yalnızca sistemin varsayılan çıkışı paylaşılır. Bu ayarı açarsanız diğer çıkışlar da paylaşılır. Bunlar mikserin yönlendirdiği mikrofon sesini içerebilir.", "כברירת מחדל משותפת רק יציאת השמע הראשית של המערכת. הפעלת האפשרות תשתף גם יציאות אחרות, שעשויות לכלול שמע מהמיקרופון שמנותב דרך מיקסר."}},
   {"本机音频输出静音失败。请检查输出设备和系统音频录制权限。", {"本机音频输出静音失败。请检查输出设备和系统音频录制权限。", "Could not mute local audio. Check the output device and system audio recording permission.", "Не удалось отключить местный звук. Проверьте устройство вывода и разрешение на запись системного звука.", "本機音訊輸出靜音失敗。請檢查輸出裝置和系統音訊錄製權限。", "ローカル出力を消音できません。出力機器とシステム音声の録音権限を確認してください。", "로컬 출력을 음소거할 수 없습니다. 출력 장치와 시스템 오디오 녹음 권한을 확인하세요.", "Lokale Audioausgabe konnte nicht stummgeschaltet werden. Ausgabegerät und Berechtigung zur Systemaudioaufnahme prüfen.", "Impossible de couper le son local. Vérifiez le périphérique de sortie et l’autorisation d’enregistrer le son système.", "No se pudo silenciar la salida local. Compruebe el dispositivo de salida y el permiso para grabar el audio del sistema.", "Não foi possível silenciar o áudio local. Verifique o dispositivo de saída e a permissão para gravar o áudio do sistema.", "Yerel ses kapatılamadı. Çıkış aygıtını ve sistem sesini kaydetme iznini kontrol edin.", "לא ניתן להשתיק את הפלט המקומי. יש לבדוק את התקן הפלט ואת ההרשאה להקלטת שמע המערכת."}},
   {"隐私屏模式", {"隐私屏模式", "Privacy screen mode", "Режим экрана приватности", "隱私螢幕模式", "プライバシースクリーンのモード", "프라이버시 화면 모드", "Sichtschutzmodus", "Mode de l’écran de confidentialité", "Modo de pantalla de privacidad", "Modo da tela de privacidade", "Gizlilik ekranı modu", "מצב מסך הפרטיות"}},
   {"隐私提示画面", {"隐私提示画面", "Privacy notice", "Экран с уведомлением", "隱私提示畫面", "プライバシー通知画面", "프라이버시 안내 화면", "Datenschutzhinweis anzeigen", "Avis de confidentialité", "Aviso de privacidad", "Aviso de privacidade", "Gizlilik bildirimi", "הודעת פרטיות"}},
@@ -700,6 +706,7 @@ inline constexpr TranslationRow kTranslationRows[] = {
   {"远端 Windows 已锁屏", {"远端 Windows 已锁屏", "Remote Windows session is locked", "Удалённый сеанс Windows заблокирован", "遠端 Windows 已鎖定", "リモートの Windows はロックされています", "원격 Windows가 잠겨 있습니다", "Die Windows-Remotesitzung ist gesperrt", "La session Windows distante est verrouillée", "La sesión remota de Windows está bloqueada", "A sessão remota do Windows está bloqueada", "Uzak Windows oturumu kilitli", "הפעלת Windows המרוחקת נעולה"}},
   {"Windows 账号密码", {"Windows 账号密码", "Windows account password", "Пароль учётной записи Windows", "Windows 帳號密碼", "Windows アカウントのパスワード", "Windows 계정 암호", "Windows-Kontokennwort", "Mot de passe du compte Windows", "Contraseña de la cuenta de Windows", "Senha da conta do Windows", "Windows hesabı parolası", "סיסמת חשבון Windows"}},
   {"在 Windows 登录界面使用 PIN", {"在 Windows 登录界面使用 PIN", "Use PIN on the Windows sign-in screen", "Ввести ПИН-код на экране входа Windows", "在 Windows 登入畫面使用 PIN", "Windows のサインイン画面で PIN を使う", "Windows 로그인 화면에서 PIN 사용", "PIN auf dem Windows-Anmeldebildschirm eingeben", "Utiliser le PIN sur l’écran de connexion Windows", "Usar el PIN en la pantalla de inicio de sesión de Windows", "Usar o PIN na tela de entrada do Windows", "Windows oturum açma ekranında PIN kullan", "שימוש ב-PIN במסך הכניסה של Windows"}},
+  {"此账号未设置密码", {"此账号未设置密码", "This account has no password", "У этой учётной записи нет пароля", "此帳號未設定密碼", "このアカウントにパスワードはありません", "이 계정에는 암호가 없습니다", "Dieses Konto hat kein Kennwort", "Ce compte n’a pas de mot de passe", "Esta cuenta no tiene contraseña", "Esta conta não tem senha", "Bu hesabın parolası yok", "לחשבון זה אין סיסמה"}},
   {"下次直接登录", {"下次直接登录", "Sign in automatically next time", "В следующий раз входить автоматически", "下次直接登入", "次回から自動でサインイン", "다음부터 자동 로그인", "Nächstes Mal automatisch anmelden", "Se connecter automatiquement la prochaine fois", "Iniciar sesión automáticamente la próxima vez", "Entrar automaticamente na próxima vez", "Bir dahaki sefere otomatik oturum aç", "כניסה אוטומטית בפעם הבאה"}},
   {"解锁", {"解锁", "Unlock", "Разблокировать", "解鎖", "ロック解除", "잠금 해제", "Entsperren", "Déverrouiller", "Desbloquear", "Desbloquear", "Kilidi aç", "ביטול נעילה"}},
   {"无法提交 Windows 密码。", {"无法提交 Windows 密码。", "Could not submit the Windows password.", "Не удалось отправить пароль Windows.", "無法提交 Windows 密碼。", "Windows パスワードを送信できませんでした。", "Windows 암호를 전송할 수 없습니다.", "Das Windows-Kennwort konnte nicht gesendet werden.", "Impossible d’envoyer le mot de passe Windows.", "No se pudo enviar la contraseña de Windows.", "Não foi possível enviar a senha do Windows.", "Windows parolası gönderilemedi.", "לא ניתן לשלוח את סיסמת Windows."}},
@@ -1039,6 +1046,8 @@ inline constexpr NamedTranslation kNamedTranslations[] = {
   {"enable_autostart", "开机自启"},
   {"enable_daemon", "启用守护进程"},
   {"privacy_on_connect", "被连接时开启隐私屏"},
+  {"keep_awake", "保持唤醒"},
+  {"keep_awake_hint", "没有远程连接时，阻止电脑因空闲进入睡眠。屏幕仍可自动关闭。"},
   {"lock_on_disconnect", "连接断开后锁屏"},
   {"takes_effect_after_restart", "重启后生效"},
   {"select_file", "选择文件发送"},
@@ -1156,6 +1165,8 @@ inline constexpr NamedTranslation kNamedTranslations[] = {
   {"console_ip_only_unsupported", "此配置已启用仅 IP 直连；Linux 无头模式不支持 IP 直连，已停止启动，不会回退到 ID。"},
   {"ip_only_apply_failed", "尚未确认 ID 已停止。"},
   {"mute_local_audio", "仅在控制端播放音频"},
+  {"capture_all_audio_outputs", "采集所有音频输出设备"},
+  {"capture_all_audio_outputs_hint", "关闭时只采集系统默认播放设备的声音。开启后也会采集其他输出，可能包括混音软件转发的麦克风声音。"},
   {"mute_local_audio_failed", "本机音频输出静音失败。请检查输出设备和系统音频录制权限。"},
   {"use_remote_cursor", "使用远程光标"},
   {"clipboard_sync", "剪贴板同步"},
@@ -1508,6 +1519,7 @@ inline constexpr const char* kSlintLiterals[] = {
   "被控端",
   "采集方式",
   "翻转滚轮方向",
+  "此账号未设置密码",
 };
 }  // namespace detail
 
@@ -1734,6 +1746,8 @@ inline constexpr const char* kSlintLiterals[] = {
   X(enable_autostart) \
   X(enable_daemon) \
   X(privacy_on_connect) \
+  X(keep_awake) \
+  X(keep_awake_hint) \
   X(lock_on_disconnect) \
   X(takes_effect_after_restart) \
   X(select_file) \
@@ -1851,6 +1865,8 @@ inline constexpr const char* kSlintLiterals[] = {
   X(console_ip_only_unsupported) \
   X(ip_only_apply_failed) \
   X(mute_local_audio) \
+  X(capture_all_audio_outputs) \
+  X(capture_all_audio_outputs_hint) \
   X(mute_local_audio_failed) \
   X(use_remote_cursor) \
   X(clipboard_sync) \

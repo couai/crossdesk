@@ -28,7 +28,9 @@
 #include <mobile_cursor_presentation.h>
 #include "mobile_direct_connection.h"
 #include "../../../libs/controller/include/mobile_device_trust.h"
+#include "mobile_windows_unlock.h"
 #include "file_transfer_session.h"
+#include <mobile_file_browser.h>
 #include "latest_frame_worker.h"
 #include "video_picture.h"
 #include "video_timing.h"
@@ -63,11 +65,12 @@ struct Session {
   jmethodID event_method, audio_method, frame_method, cursor_method;
   mobile_controller::MobileMicrophone<android_controller::MicrophoneInput> microphone;
   mobile_controller::DirectConnection direct;
+  mobile_controller::WindowsUnlock windows_unlock;
   MiniRtcPeerPtr* identity = nullptr;
   MiniRtcPeerPtr* controller = nullptr;
   CallbackContext identity_context{this, false}, controller_context{this, true};
   bool proxy_remote_session = false;
-  std::string host, proxy, log_path, identity_login, controller_login, remote;
+  std::string host, proxy, log_path, cache_directory, identity_login, controller_login, remote;
   std::unique_ptr<mobile_controller::DeviceTrustIdentity> trust;
   int port;
   std::atomic<bool> stopping{false};
@@ -165,6 +168,14 @@ struct Session {
         Event(10, {{"id", id}, {"name", name}, {"progress", progress},
                    {"sending", sending}, {"path", path}});
       }};
+
+  mobile_controller::MobileFileBrowser browser{
+      files,
+      [this](const std::string& message) {
+        return controller && !stopping &&
+            MiniRtcSendReliableDataFrame(controller, message.data(), message.size(), kControlStream) == 0;
+      },
+      [this](const std::string& event) { Event(15, event.data(), event.size()); }};
 
   void Event(int type, const char* data, size_t size) {
     if (stopping || size > 1024 * 1024) return;
@@ -302,11 +313,18 @@ void Data(const char* data, size_t size, const char* sender, size_t sender_size,
     return;
   }
   if (name == kControlStream) {
-    if (auto proof = ctx->owner->trust->ChallengeResponse(std::string_view(data, size),
-            ctx->owner->controller_login.substr(2), "CrossDesk Android")) {
-      ctx->owner->Send(kControlStream, *proof);
+    auto* s = ctx->owner;
+    // Serialize browser replies with UI requests and timers on NativeSession.RTC.
+    if (mobile_controller::MobileFileBrowser::MayHandle(std::string_view(data, size))) {
+      s->Event(14, data, size);
       return;
     }
+    const auto response = s->windows_unlock.Handle(std::string_view(data, size), *s->trust,
+        s->controller_login.substr(2), "CrossDesk Android", s->direct);
+    if (!response.reply.empty()) s->Send(kControlStream, response.reply);
+    if (!response.event.empty())
+      s->Event(13, {{"state", response.event}, {"target", response.target}, {"blank", response.allow_blank}});
+    if (response.consumed) return;
     RemoteAction action{};
     if (action.from_json(std::string(data, size))) {
       if (action.type == ControlType::host_infomation) {
@@ -528,6 +546,13 @@ extern "C" JNIEXPORT jlong JNICALL JNI_METHOD(nCreate)(
     s->proxy = String(env, proxy);
     if (env->ExceptionCheck()) return 0;
     env->DeleteLocalRef(proxy);
+    auto cache_field = env->GetFieldID(cls, "cacheDirectory", "Ljava/lang/String;");
+    if (!cache_field) return 0;
+    auto cache = static_cast<jstring>(env->GetObjectField(owner, cache_field));
+    if (!cache || env->ExceptionCheck()) return 0;
+    s->cache_directory = String(env, cache);
+    env->DeleteLocalRef(cache);
+    if (env->ExceptionCheck()) return 0;
     env->DeleteLocalRef(cls);
     s->host = String(env, host); s->port = port;
     s->identity_login = String(env, identity); s->log_path = String(env, log_path);
@@ -548,7 +573,8 @@ extern "C" JNIEXPORT jlong JNICALL JNI_METHOD(nCreate)(
       throw std::runtime_error("Unable to configure MiniRTC logging");
     if (controller_only) return reinterpret_cast<jlong>(s.release());
     auto params = Parameters(s.get(), false);
-    s->identity = mobile_controller::CreateIdPeer(params, s->proxy, s->proxy_remote_session);
+    s->identity = mobile_controller::CreateIdPeer(params, s->proxy, s->proxy_remote_session,
+                                                 s->cache_directory.c_str());
     MiniRtcSetDiagnosticDirectory(s->identity, (std::filesystem::path(s->log_path).parent_path() / "diagnostics").c_str());
     const auto announcement_cache = std::filesystem::path(s->log_path).parent_path() / "announcement_catalog";
     MiniRtcSetAnnouncementCacheDirectory(s->identity, announcement_cache.c_str());
@@ -579,14 +605,16 @@ extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(isDomainEndpoint)(JNIEnv* env, 
   return mobile_controller::DirectConnection::IsDomain(String(env, input));
 }
 extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nConnect)(
-    JNIEnv* env, jclass, jlong handle, jstring identity, jstring remote, jstring password, jstring expectedKey, jboolean saved, jboolean force_relay) {
+    JNIEnv* env, jclass, jlong handle, jstring identity, jstring remote, jstring password, jstring expectedKey, jboolean saved, jboolean force_relay, jboolean unlock) {
   auto* s = From(handle);
   if (!s || s->controller) return false;
   s->controller_login = "C-" + String(env, identity);
   s->remote = String(env, remote);
+  s->windows_unlock.Start(unlock, s->host, s->port, s->remote);
   auto params = Parameters(s, true);
   if (force_relay && s->remote.find(':') == std::string::npos) params.turn_mode = MiniRtcTurnForceUdpTcp;
-  s->controller = mobile_controller::CreateIdPeer(params, s->proxy, s->proxy_remote_session);
+  s->controller = mobile_controller::CreateIdPeer(params, s->proxy, s->proxy_remote_session,
+                                                 s->cache_directory.c_str());
   if (!s->controller) return false;
   MiniRtcSetDiagnosticDirectory(s->controller, (std::filesystem::path(s->log_path).parent_path() / "diagnostics").c_str());
   MiniRtcAddAudioStream(s->controller, kAudioStream);
@@ -603,6 +631,20 @@ extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nConnect)(
   if (MiniRtcInit(s->controller) != 0) return false;
   const auto join = s->remote + "@" + String(env, password);
   return MiniRtcJoinConnection(s->controller, join.c_str()) == 0;
+}
+extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nWindowsUnlock)(
+    JNIEnv* env, jclass, jlong handle, jstring target, jbyteArray password, jboolean blank) {
+  auto* s = From(handle);
+  if (!s || !s->controller || s->stopping || !password) return false;
+  const auto size = env->GetArrayLength(password);
+  if (size > 1024) return false;
+  std::string bytes(size, '\0');
+  if (size) env->GetByteArrayRegion(password, 0, size, reinterpret_cast<jbyte*>(bytes.data()));
+  const auto packet = env->ExceptionCheck() ? std::string{} :
+      s->windows_unlock.Submit(String(env, target), bytes, blank);
+  mobile_controller::DeviceTrustIdentity::ClearSecret(bytes);
+  return !packet.empty() && MiniRtcSendReliableDataFrame(s->controller, packet.data(), packet.size(),
+                                                          kControlStream) == 0;
 }
 extern "C" JNIEXPORT void JNICALL JNI_METHOD(nReady)(JNIEnv* env, jclass, jlong handle, jstring version, jbyteArray preferences) {
   auto* s = From(handle); if (!s || !s->controller) return;
@@ -767,9 +809,22 @@ extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nSendFile)(JNIEnv* env, jclass,
   env->GetByteArrayRegion(name, 0, size, reinterpret_cast<jbyte*>(label.data()));
   return !env->ExceptionCheck() && s->files.Start(String(env, path), label);
 }
+extern "C" JNIEXPORT void JNICALL JNI_METHOD(nFileBrowser)(
+    JNIEnv* env, jclass, jlong handle, jbyteArray bytes, jboolean incoming, jboolean supported) {
+  auto* s = From(handle);
+  if (!s || s->stopping) return;
+  s->browser.SetSupported(supported);
+  if (!bytes) { s->browser.Pause(); return; }
+  std::string data(env->GetArrayLength(bytes), '\0');
+  env->GetByteArrayRegion(bytes, 0, data.size(), reinterpret_cast<jbyte*>(data.data()));
+  if (env->ExceptionCheck()) return;
+  if (incoming) s->browser.Handle(data);
+  else s->browser.Command(data);
+}
 extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nPumpFiles)(JNIEnv*, jclass, jlong handle) {
   auto* s = From(handle);
   if (!s || s->stopping) return false;
+  s->browser.Tick();
   s->files.Pump();
   return s->files.Sending();
 }

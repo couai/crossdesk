@@ -43,6 +43,7 @@ struct tagMSG;
 
 namespace crossdesk {
 
+namespace lan { struct Session; }
 class GuiRuntime;
 class DeviceControllerFactory;
 class ScreenCapturerFactory;
@@ -58,11 +59,9 @@ public:
 
   void Initialize();
   void UpdateInteractions(bool window_shortcut_in_progress = false);
-  // Call after changing the controller map. UpdateInteractions consumes this
-  // notification on the UI thread before reading the map under its mutex.
-  void OnControllerConnectionsChanged() {
-    cursor_capture_dirty_.store(true, std::memory_order_relaxed);
-  }
+  // Called with connection_status_mutex_ held after changing the controller map.
+  void OnControllerConnectionsChanged(const std::string& id,
+                                      std::weak_ptr<lan::Session> direct = {});
   void DestroyDevices();
   void DestroyFactories();
 
@@ -86,6 +85,9 @@ public:
     if (keyboard_capturer_) keyboard_capturer_->SetLayoutMode(mode);
   }
 #ifdef _WIN32
+  // Windows cancels power requests on user-initiated sleep. Reacquire them
+  // from current settings and controllers at the next UpdateInteractions.
+  void OnSystemResume() { screen_sharing_power_.Reset(); }
   void ObserveWindowKeyRelease(const tagMSG& message);
   bool OwnsNativeCursor() const;
   void SetNativeCursorPolicy(bool default_enabled, bool current_enabled);
@@ -95,6 +97,7 @@ public:
   // returning so the connection peer can be destroyed safely.
   void StartSpeakerCapturer();
   void StopSpeakerCapturer();
+  void StopIdleSpeakerCapturer() { speaker_capture_.StopIfIdle(); }
   bool TakeLocalMuteFailure() { return speaker_capture_.TakeMuteFailure(); }
   int StartMouseController();
   // Returns 1 while background releases are pending. force is only used
@@ -156,7 +159,8 @@ public:
 
 private:
 #if defined(__linux__) && !defined(__OHOS__)
-  uint64_t wayland_failed_epoch_ = 0;
+  bool TryDetachEndedWaylandPointer();
+  std::atomic<uint64_t> wayland_failed_epoch_{0};
   unsigned long xwayland_keyboard_window_ = 0;
 #endif
   int InitializeAudioOutput();
@@ -166,6 +170,7 @@ private:
   bool ShouldCaptureCursor() const;
   bool SyncDisplayInfo();
   void RefreshIdleDisplays();
+  void UpdateSpeakerCaptureOptions(const std::vector<std::string>& controllers);
   void UpdateDisplayCaptures(const std::vector<std::string>& controllers);
   struct DisplayCaptureKey {
     int slot;
@@ -219,6 +224,8 @@ private:
   void MonitorMacWindowKeys();
 #endif
   std::atomic<bool> cursor_capture_dirty_{true};
+  struct CaptureDemand;
+  std::shared_ptr<CaptureDemand> capture_demand_;
   SpeakerCaptureController speaker_capture_;
   DeviceControllerFactory *device_controller_factory_ = nullptr;
   MouseController *mouse_controller_ = nullptr;
