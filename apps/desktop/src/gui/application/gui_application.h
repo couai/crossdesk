@@ -29,6 +29,7 @@ namespace crossdesk {
 class UpdateChecker;
 class UnattendedPower;
 namespace updater { class Controller; }
+namespace feedback { enum class ExportError; }
 
 // Slint application shell. GuiRuntime remains the owner of transport, media,
 // device, clipboard, transfer and settings behavior.
@@ -105,7 +106,9 @@ private:
   bool IdleForUpdate();
 #endif
   std::string DiagnosticReport(bool failure) const;
-  void ExportDiagnosticLogs();
+  void ExportDiagnosticLogs(bool gallery_window);
+  void SaveDiagnosticLogs(std::string path);
+  void FinishDiagnosticExport(feedback::ExportError error);
   void PollDiagnosticExport();
   void ShareLocalCursorState();
   bool RequestPasswordChange(const std::string &password);
@@ -123,6 +126,7 @@ private:
   void RestoreWindowGeometry(bool before_show = false,
                              bool gallery_window = false);
   void SyncGallery();
+  bool SyncGalleryInputFocus();
   void GalleryAction(const std::string& action, const std::string& value,
                      bool gallery_window = true);
   bool AddGalleryDevice(const std::string& id, const std::string& password,
@@ -138,6 +142,7 @@ private:
   void ReleasePressedMouseButtons(bool relative = false, int only_button = 0);
   void EndGameMouse(StreamView& view);
   bool FlushGameMouseMotion(StreamView& view);
+  void ReleaseInput(bool preserve_local_ui = false);
   void ReleaseControl(bool preserve_local_ui = false);
   void SyncAudioPlayback();
   void SaveGalleryWindowState();
@@ -171,6 +176,8 @@ private:
   bool RequestWindowFullscreen(StreamView& view);
   bool WindowFullscreenKeyDown();
   void SetStreamKeyboardFocus(StreamView& view, bool focused, int slot = -1);
+  void CaptureClipboard(const std::shared_ptr<RemoteSession>& viewer,
+                        RemoteSession::ClipboardTarget target);
   void RestoreClipboardFocus(RemoteSession& session);
   bool UpdateStreamKeyboardCapture(StreamView& view);
   bool AcceptStreamInput(StreamView& view, int slot = -1);
@@ -238,7 +245,8 @@ private:
   void ConnectFromUi(const std::string &remote_id, bool view_only);
   void SetSessionViewOnly(const std::shared_ptr<RemoteSession>& session, bool view_only);
   void DisconnectSession(const std::string &remote_id);
-  void RequestDisconnectLock(StreamView& view);
+  // True defers disconnect until SyncStreamWindow consumes the lock result.
+  bool TryRequestDisconnectLock(StreamView& view);
   uint32_t next_disconnect_lock_request_ = 0;
   void CloseDisconnectedSessions();
   void ResetPointerMotion();
@@ -264,8 +272,8 @@ private:
   void OpenFileDialog(const std::string& title,
                       std::function<void(std::string)> completion);
 #if _WIN32
-  void PollReceiveFolderDialog();
-  void CancelReceiveFolderDialog();
+  void PollWindowsPathDialog();
+  void CancelWindowsPathDialog();
 #endif
   bool OpenUrl(const std::string &url);
 
