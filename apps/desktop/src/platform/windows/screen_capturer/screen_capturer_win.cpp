@@ -938,10 +938,13 @@ bool ScreenCapturerWin::PrepareBackend(std::unique_ptr<ScreenCapturer> candidate
     ret = candidate->Start(capture_cursor);
   }
   if (ret != 0) {
-    LOG_WARN("Windows capturer: {} initialization/start failed (ret={})", name,
-             ret);
-    if (auto* dxgi = dynamic_cast<ScreenCapturerDxgi*>(candidate.get()))
+    if (auto* dxgi = dynamic_cast<ScreenCapturerDxgi*>(candidate.get());
+        dxgi && dxgi->RequestedFallback() != ScreenCaptureMethod::Auto) {
       ApplyDxgiFallback(dxgi->RequestedFallback());
+    } else {
+      LOG_WARN("Windows capturer: {} initialization/start failed (ret={})", name,
+               ret);
+    }
     candidate->Destroy();
     return false;
   }
@@ -1373,10 +1376,8 @@ void ScreenCapturerWin::RebuildAliasesFromImpl(bool preserve_backend_slots) {
     }
     return;
   }
-  const bool stable_slots = preserve_backend_slots &&
-      (dynamic_cast<ScreenCapturerDxgi*>(impl_.get()) ||
-       dynamic_cast<ScreenCapturerGdi*>(impl_.get()));
-  if (!stable_slots) backend_to_canonical_.assign(current.size(), -1);
+  // DXGI, GDI and WGC all retain their negotiated slots during live updates.
+  if (!preserve_backend_slots) backend_to_canonical_.assign(current.size(), -1);
   const auto previous_handles = handle_to_canonical_index_;
   handle_to_canonical_index_.clear();
   std::unordered_map<std::string, size_t> name_counts;
@@ -1397,7 +1398,7 @@ void ScreenCapturerWin::RebuildAliasesFromImpl(bool preserve_backend_slots) {
        ++current_index) {
     const auto& di = current[current_index];
     int canonical_index = -1;
-    if (stable_slots) {
+    if (preserve_backend_slots) {
       // New outputs have no registered wire stream in this session.
       if (current_index >= backend_to_canonical_.size() ||
           backend_to_canonical_[current_index] < 0) continue;
@@ -1686,6 +1687,9 @@ void ScreenCapturerWin::RestorePhysicalDisplay() {
 
 void ScreenCapturerWin::CheckCaptureProgress(ULONGLONG now) {
   if (!running_.load() || !impl_) return;
+  // The display guard can take longer than the stall timeout to switch
+  // outputs. Resume normal recovery once the isolated backend is bound.
+  if (pre_privacy_monitor_ >= 0 && !privacy_virtual_capture_.load()) return;
   auto last_progress = last_capture_progress_tick_.load(std::memory_order_relaxed);
   if (auto* wgc = dynamic_cast<WgcPluginCapturer*>(impl_.get());
       wgc && !backend_reset_pending_.load(std::memory_order_relaxed)) {

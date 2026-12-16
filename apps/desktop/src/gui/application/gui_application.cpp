@@ -2210,13 +2210,28 @@ void GuiApplication::InitializeUi() {
                           ConfigCenter::CONNECTION_MODE::DIRECT_IP);
 #if _WIN32
   ui_->session_end.Start();
-  ui_->window_shortcut.SetDeskHubCapsLockHandler(
+  ui_->window_shortcut.SetCapsLockHandler(
       [this](HWND target, bool down, bool repeat) {
-        if (!ui_ || exit_ || ui_->gallery_control_id.empty() || controlled_remote_id_.empty() ||
-            ui_->gallery_transition.Active() || privacy_.Snapshot().input_blocked ||
-            target != GetForegroundWindow() ||
-            target != ui_->wall->window().win32_hwnd())
+        if (!ui_ || exit_ || !target || target != GetForegroundWindow() ||
+            controlled_remote_id_.empty() || privacy_.Snapshot().input_blocked)
           return false;
+        if (!ui_->gallery_control_id.empty()) {
+          if (ui_->gallery_transition.Active() || target != ui_->wall->window().win32_hwnd())
+            return false;
+        } else {
+          // The native hook owns both edges while active. Otherwise Caps Lock
+          // needs the same focus and pointer checks as other window keys.
+          if (keyboard_capturer_is_started_ && !keyboard_capturer_uses_window_events_)
+            return false;
+          if ((!down || repeat) && !keyboard_.HasWindowPress(VK_CAPITAL)) return false;
+          auto* view = FindStreamView(controlled_remote_id_);
+          const int slot = ui_->input_display;
+          if (!view || (slot >= 0 && !view->display_windows.contains(slot))) return false;
+          const auto& window = slot < 0 ? view->window->window()
+                                        : view->display_windows.at(slot).window->window();
+          if (target != window.win32_hwnd() || !AcceptStreamInput(*view, slot) ||
+              !UpdateStreamKeyboardCapture(*view)) return false;
+        }
         if (!repeat) keyboard_.SendKeyCommand(VK_CAPITAL, down);
         return true;
       });
@@ -3013,6 +3028,13 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
         [&](const auto& entry) { return entry.second.remote_id == remote_id; });
     if (connection != recent_connections_.end()) {
       if (thumbnail_->DeleteThumbnail(connection->first) != 0) return;
+      if (auto session = FindRemoteSession(remote_id);
+          session && !session->lan_session_ && !session->was_connected_) {
+        if (session->rejoin_ || pending_reconnects_.count(remote_id))
+          DisconnectSession(remote_id);
+        std::memset(session->remote_password_, 0, sizeof(session->remote_password_));
+        session->remember_password_ = false;
+      }
       if (ui_->gallery.HasAssignments(remote_id) && !ui_->gallery.Contains(remote_id)) {
         auto updated = ui_->gallery;
         updated.Forget(remote_id);
@@ -3228,8 +3250,11 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     const auto error = reconnect_errors_.find(id);
     if (error == reconnect_errors_.end() && (!props || !props->join_error_)) return;
     const auto mode = error != reconnect_errors_.end() ? error->second.mode
-        : RemoteSession::StartMode{ui_->connection_dialog_gallery, props->view_only_.load()};
-    ConnectTo(id, props ? props->remote_password_ : "", props && props->remember_password_,
+        : RemoteSession::StartMode{.background = ui_->connection_dialog_gallery,
+                                   .view_only = props->view_only_.load(),
+                                   .load_saved_password = props->used_saved_password_};
+    ConnectTo(id, props && !mode.load_saved_password ? props->remote_password_ : "",
+              props && props->remember_password_,
               true, mode);
     SyncConnectionDialog();
   });
@@ -3253,6 +3278,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
       return;
     }
     if (!props->connection_auth_.Begin(password)) return;
+    ui_->connection_password_initialized = false;
     std::memset(props->remote_password_, 0, sizeof(props->remote_password_));
     std::memcpy(props->remote_password_, password.data(), password.size());
     props->remember_password_ = remember && !temporary;
@@ -5538,7 +5564,7 @@ void GuiApplication::SyncConnectionDialog() {
   const auto status = props ? props->connection_status_.load() : MiniRtcConnectionClosed;
   const auto auth = props ? props->connection_auth_.Get() : ConnectionAuthState::Snapshot{};
   const bool password_required = !waiting_cleanup && !error && (auth.password_required ||
-      (status == MiniRtcConnectionIncorrectPassword && auth.validating));
+      (auth.validating && (props->rejoin_ || status == MiniRtcConnectionIncorrectPassword)));
   const bool pending = waiting_cleanup || (!error && !password_required &&
       (status == MiniRtcConnectionConnecting || status == MiniRtcConnectionGathering));
   std::string text;
@@ -5588,7 +5614,7 @@ void GuiApplication::SyncConnectionDialog() {
       ? UiText(localization::Literal("重试", localization_language_index_)) : slint::SharedString{});
   if (password_required && !auth.validating &&
       !ui_->connection_password_initialized) {
-    dialog->set_connection_password(props->remote_password_);
+    dialog->set_connection_password("");
     dialog->set_connection_remember_password(props->remember_password_);
     ui_->connection_password_initialized = true;
   } else if (!password_required) {
@@ -8554,8 +8580,7 @@ void GuiApplication::ConnectFromUi(const std::string& input, bool view_only) {
     }
   }
 
-  const auto password = thumbnail_->LoadConnectionPassword(remote_id, Thumbnail::ConnectionOrigin::Foreground);
-  ConnectTo(remote_id, password.c_str(), !password.empty(), false, {.view_only = view_only});
+  ConnectTo(remote_id, "", false, false, {.view_only = view_only, .load_saved_password = true});
 }
 
 void GuiApplication::SetSessionViewOnly(const std::shared_ptr<RemoteSession>& session, bool view_only) {
@@ -9263,8 +9288,13 @@ void GuiApplication::SendKeyInput(const std::string& text, bool pressed,
     text_chord = !control;
 #endif
     if (!meta && text_chord) {
+#ifdef _WIN32
+      const bool caps_lock = (GetKeyState(VK_CAPITAL) & 1) != 0;
+#else
+      constexpr bool caps_lock = false;
+#endif
       const bool prefer_key = text.size() == 1 &&
-          ImeTypingKey(character, shift, layout_mode) == virtual_key;
+          ImeTypingKey(character, shift, layout_mode, caps_lock) == virtual_key;
       keyboard_.SyncPointerShift(shift);
       keyboard_.SendWindowKey(virtual_key, pressed, shift, false, text, prefer_key);
       return;
@@ -10764,15 +10794,11 @@ void GuiApplication::SyncGallery() {
           operation.state = OperationState::Finished;
         else if (!(usable && status == MiniRtcConnectionConnected) &&
                  (!connecting || operation.password)) {
-          std::string password = operation.password.value_or("");
-          bool remember = operation.remember_password;
-          if (!operation.password) {
-            password = thumbnail_->LoadConnectionPassword(operation.id, Thumbnail::ConnectionOrigin::Background);
-            remember = !password.empty();
-          }
           // Join itself determines availability. Background probes must never
           // overwrite the interactive page's single pending presence probe.
-          ConnectTo(operation.id, password.c_str(), remember, true, {.background = true});
+          ConnectTo(operation.id, operation.password ? operation.password->c_str() : "",
+                    operation.remember_password, true,
+                    {.background = true, .load_saved_password = !operation.password});
           props = FindRemoteSession(operation.id);
           operation.password.reset();
         }
@@ -10791,11 +10817,13 @@ void GuiApplication::SyncGallery() {
       operation.session = FindRemoteSession(operation.id);
     }
     auto props = operation.session.lock();
-    if (props && ui_->gallery_requested_auth == operation.id &&
-        props->connection_auth_.Get().password_required) {
-      ui_->gallery_auth_id = operation.id;
-      ui_->gallery_requested_auth.clear();
-      show_connection_status_window_ = true;
+    if (props && ui_->gallery_requested_auth == operation.id) {
+      const auto auth = props->connection_auth_.Get();
+      if (auth.password_required || auth.error == MiniRtcJoinFailureKindThrottled) {
+        ui_->gallery_auth_id = operation.id;
+        ui_->gallery_requested_auth.clear();
+        show_connection_status_window_ = true;
+      }
     }
     if (operation.state == OperationState::Running ||
         operation.state == OperationState::AwaitingPassword) {

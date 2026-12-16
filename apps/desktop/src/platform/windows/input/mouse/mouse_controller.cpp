@@ -57,7 +57,7 @@ bool InjectPointers(HSYNTHETICPOINTERDEVICE device, const POINTER_TYPE_INFO* poi
                            : pointers[0].penInfo.pointerInfo;
   // Publish the final, icon-adjusted coordinates before injection: Windows
   // may call the privacy hook before InjectSyntheticPointerInput returns.
-  if (touch && count == 1 && !(info.pointerFlags & POINTER_FLAG_CANCELED))
+  if (count == 1 && !(info.pointerFlags & POINTER_FLAG_CANCELED))
     touch_mouse_promotion.Record(info, virtual_origin, GetTickCount64());
   else
     touch_mouse_promotion.Cancel();
@@ -353,6 +353,12 @@ int PlatformMouseController::SendMouseCommand(RemoteAction remote_action,
         MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
   }
   ip.mi.dwExtraInfo = kInjectedMouseInputMarker;
+  // Reliable transport can deliver a short tap's two edges together. Only
+  // extend a requested click, never a normal mouse or cleanup release.
+  if (flag == MouseFlag::left_up && remote_action.mouse_click_compatibility &&
+      (pressed_buttons_.load() & 1u)) {
+    std::this_thread::sleep_until(left_down_time_ + std::chrono::milliseconds(32));
+  }
   const UINT sent = SendInputOnUserDesktop(ip);
   if (sent != 1) {
     const DWORD error = GetLastError();
@@ -362,6 +368,7 @@ int PlatformMouseController::SendMouseCommand(RemoteAction remote_action,
     SetLastError(error);
     return -1;
   }
+  if (flag == MouseFlag::left_down) left_down_time_ = Clock::now();
   if (button >= 0) {
     const unsigned bit = 1u << button;
     if (IsMouseButtonUp(flag)) pressed_buttons_.fetch_and(~bit);
