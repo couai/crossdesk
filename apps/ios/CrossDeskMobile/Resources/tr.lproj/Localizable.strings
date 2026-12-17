@@ -512,3 +512,13 @@
 "传输记录" = "Aktarım geçmişi";
 "暂无传输记录" = "Henüz aktarım yok";
 "已选 {0} 项" = "{0} seçildi";
+"按键映射" = "Tuş eşleme";
+"本地按键" = "Yerel tuş";
+"远端按键" = "Uzak tuş";
+"原始按键" = "Özgün tuşlar";
+"恢复默认" = "Sıfırla";
+"部分快捷键可能只在本机生效，远端不会响应。" = "Bazı kısayollar yalnızca bu cihazda çalışabilir.";
+"仅此设备" = "Yalnızca bu cihaz";
+"映射方案" = "Tuş düzeni";
+"快捷键习惯" = "Alışılmış kısayollar";
+"物理位置" = "Fiziksel konum";

@@ -512,3 +512,13 @@
 "传输记录" = "Historique des transferts";
 "暂无传输记录" = "Aucun transfert pour le moment";
 "已选 {0} 项" = "Sélection : {0}";
+"按键映射" = "Mappage des touches";
+"本地按键" = "Touche locale";
+"远端按键" = "Touche distante";
+"原始按键" = "Touches d’origine";
+"恢复默认" = "Réinitialiser";
+"部分快捷键可能只在本机生效，远端不会响应。" = "Certains raccourcis peuvent ne fonctionner que sur cet appareil.";
+"仅此设备" = "Cet appareil uniquement";
+"映射方案" = "Disposition des touches";
+"快捷键习惯" = "Raccourcis habituels";
+"物理位置" = "Position physique";

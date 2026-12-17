@@ -512,3 +512,13 @@
 "传输记录" = "Übertragungsverlauf";
 "暂无传输记录" = "Noch keine Übertragungen";
 "已选 {0} 项" = "{0} ausgewählt";
+"按键映射" = "Tastenbelegung";
+"本地按键" = "Lokale Taste";
+"远端按键" = "Entfernte Taste";
+"原始按键" = "Originaltasten";
+"恢复默认" = "Zurücksetzen";
+"部分快捷键可能只在本机生效，远端不会响应。" = "Manche Tastenkürzel funktionieren eventuell nur auf diesem Gerät.";
+"仅此设备" = "Nur dieses Gerät";
+"映射方案" = "Tastenlayout";
+"快捷键习惯" = "Gewohnte Tastenkürzel";
+"物理位置" = "Tastenpositionen";
