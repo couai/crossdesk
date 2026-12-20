@@ -112,6 +112,7 @@
 #include <X11/extensions/Xrandr.h>
 #include <unistd.h>
 
+#include "platform/autostart_backend.h"
 #include "platform/linux/gui/cuda_graphics.h"
 #include "platform/linux/gui/tray/linux_tray.h"
 #include "platform/linux/gui/wayland_activation.h"
@@ -1254,6 +1255,7 @@ struct GuiApplication::StreamView {
         presenter(renderer, session->remote_id_) {}
 
   std::shared_ptr<RemoteSession> session;
+  bool waiting_for_peer = false;
   bool retry_requested = false;
   bool prompt_on_retry = false;
   bool recovery_audio = false;
@@ -2212,7 +2214,23 @@ void GuiApplication::InitializeUi() {
   }
   ui_->main->set_lan_mode(config_center_->GetConnectionMode() ==
                           ConfigCenter::CONNECTION_MODE::DIRECT_IP);
-#if _WIN32
+#if defined(__APPLE__)
+  keyboard_.MonitorMacDeadKeys([this](bool held) {
+    if (!ui_ || exit_ || ui_->releasing_input || controlled_remote_id_.empty() ||
+        (keyboard_capturer_is_started_ && !keyboard_capturer_uses_window_events_) ||
+        privacy_.Snapshot().input_blocked) return false;
+    if (!ui_->gallery_control_id.empty()) {
+      if (!SyncGalleryInputFocus()) return false;
+    } else {
+      auto* view = FindStreamView(controlled_remote_id_);
+      const int slot = ui_->input_display;
+      if (!view || (slot >= 0 && !view->display_windows.contains(slot)) ||
+          !AcceptStreamInput(*view, slot) || !UpdateStreamKeyboardCapture(*view)) return false;
+    }
+    MappedTypingKeys keys;
+    return held || !TranslatesLayoutKeys(CurrentKeyboardLayoutMode(keys));
+  });
+#elif defined(_WIN32)
   ui_->session_end.Start();
   ui_->window_shortcut.SetLockKeyHandler(
       [this](HWND target, int key, bool down, bool repeat) {
@@ -5242,6 +5260,14 @@ void GuiApplication::UpdateLocalization() {
         ? "开机后无需登录即可连接；登录后继续使用同一 ID、密码和完整功能。建议为无人值守设备开启“连接断开后锁屏”。"
         : "开机自启需要安装版 Release；便携版和 Debug 不支持无人值守服务。", language)));
   }
+#elif defined(__linux__) && !defined(__OHOS__)
+  if (platform::SupportsX11LoginAutostart()) {
+    for (const auto& main : {ui_->main, ui_->wall}) {
+      main->set_service_autostart_platform(true);
+      main->set_service_autostart_hint(UiText(localization::Literal(
+          "开启后可用本机 ID 和连接密码远控 X11 登录界面。登录后请用同一 ID 重新连接。", language)));
+    }
+  }
 #endif
   about::SetInstalledReleaseNotes(ui_->main, locale);
   ui_localization::ApplyMainWindowStrings(ui_->main, language);
@@ -5846,7 +5872,7 @@ void GuiApplication::SetStreamKeyboardFocus(StreamView& view, bool focused, int 
   const bool visible = window.is_visible() && !window.is_minimized();
   const bool local_ui = !display && view.window->get_local_input_active();
   focused = focused && visible && props->stream_window_open_ && !props->closing_ &&
-      !props->recovery_from_ && !local_ui &&
+      !props->recovery_from_ && !view.waiting_for_peer && !local_ui &&
       props->connection_status_ == MiniRtcConnectionConnected &&
       (!display || (display->get_control_enabled() &&
                     props->control_mouse_ && !props->view_only_));
@@ -5999,7 +6025,7 @@ bool GuiApplication::UpdateStreamKeyboardCapture(StreamView& view) {
 
 bool GuiApplication::AcceptStreamInput(StreamView& view, int slot) {
   SetStreamKeyboardFocus(view, true, slot);
-  return !view.session->recovery_from_ && !ui_->releasing_input &&
+  return !view.session->recovery_from_ && !view.waiting_for_peer && !ui_->releasing_input &&
          focus_on_stream_window_ && ui_->input_display == slot &&
          view.session->control_mouse_ && !view.session->view_only_ &&
          controlled_remote_id_ == view.session->remote_id_;
@@ -6245,8 +6271,7 @@ void GuiApplication::SyncStreamWindows() {
     auto [it, created] = ui_->streams.try_emplace(id, session);
     auto& view = it->second;
     if (created) InitializeStreamWindow(view);
-    if (!created && (session->recovery_from_ || session->direct_retry_pending_))
-      SyncStreamRecovery(view);
+    else SyncStreamRecovery(view);
     if (!session->closing_) SyncStreamWindow(view);
   }
 }
@@ -6269,13 +6294,15 @@ void GuiApplication::BindStreamSession(StreamView& view) {
   view.session->SetVideoRenderer(view.renderer);
 }
 
-void GuiApplication::BeginStreamRecovery(StreamView& view) {
+void GuiApplication::BeginStreamRecovery(StreamView& view, bool timed_out) {
   const auto& props = view.session;
   const auto& id = props->remote_id_;
   if (props->closing_ || !props->was_connected_ || !props->join_attempt_ ||
-      props->connection_status_ != MiniRtcConnectionFailed || pending_reconnects_.count(id))
+      pending_reconnects_.count(id) ||
+      props->connection_status_ != (timed_out ? MiniRtcConnectionConnected : MiniRtcConnectionFailed))
     return;
 
+  if (timed_out) props->join_error_ = "对端未响应，请确认设备在线后重试。";
   props->recovery_from_ = props->join_attempt_;
   view.restore_display = props->selected_display_;
   view.recovery_audio = props->audio_capture_button_pressed_;
@@ -6296,6 +6323,7 @@ void GuiApplication::BeginStreamRecovery(StreamView& view) {
   view.window->set_has_frame(false);
   view.window->set_disconnect_lock_pending(false);
   CloseRemoteSession(props);
+  if (timed_out) ResetRemoteSessionResources(props);
   props->SetVideoRenderer(nullptr);
 }
 
@@ -6306,13 +6334,54 @@ void GuiApplication::SyncStreamRecovery(StreamView& view) {
   const auto now = steady_clock::now();
   const auto language = localization_language_index_;
   auto& stream = view.window;
+
+  using State = gui_detail::StreamLiveness::State;
+  const bool paused = props->preview_subscription_supported_ &&
+      props->preview_requested_.request_id && props->preview_requested_.fps == 0;
+  const bool monitor = !paused && !props->closing_ && !props->recovery_from_ &&
+      props->connection_status_ == MiniRtcConnectionConnected;
+  const auto state = props->stream_liveness_.Poll(monitor, now);
+  if (state == State::Waiting) {
+    if (!view.waiting_for_peer) {
+      view.waiting_for_peer = true;
+      if (controlled_remote_id_ == id) ReleaseControl();
+      // Re-arm the normal keyframe retries even though the old image is cached.
+      stream->set_has_frame(false);
+      props->received_display_ = -1;
+      if (props->primary_video_expected_) RequestDisplayKeyFrame(*props, props->selected_display_);
+    }
+    stream->set_recovery_text(UiText(localization::Literal("正在等待远端设备响应…", language)));
+    return;
+  }
+  if (view.waiting_for_peer) {
+    // A probe can return before video resumes. Don't reveal the pre-outage
+    // desktop or accept input over it while waiting for the new keyframe.
+    if (state == State::Active && monitor && props->primary_video_expected_ &&
+        (props->received_display_ < 0 || !stream->get_has_frame())) {
+      stream->set_recovery_text(UiText(localization::receiving_screen[language]));
+      return;
+    }
+    view.waiting_for_peer = false;
+    stream->set_recovery_text("");
+  }
+  const bool timed_out = state == State::TimedOut;
+  if (timed_out) {
+    LOG_WARN("Remote stream timed out without inbound traffic or RTT replies");
+    if (props->lan_session_ || props->wall_managed_ || !props->join_attempt_) {
+      DisconnectSession(id);
+      return;
+    }
+  }
+
+  if (!timed_out && !props->recovery_from_ && !props->direct_retry_pending_) return;
   const bool retry_pending = props->direct_retry_pending_.exchange(false);
   const bool manual = std::exchange(view.retry_requested, false);
   if (exit_ || server_switching_ || !IdConnectionsAllowed() || !props->stream_window_open_ ||
       props->lan_session_ || props->wall_managed_ || props->remote_close_pending_ ||
       props->remote_trust_rejected_ || FindRemoteSession(id) != props) return;
 
-  if (retry_pending && !props->recovery_from_) BeginStreamRecovery(view);
+  if ((timed_out || retry_pending) && !props->recovery_from_)
+    BeginStreamRecovery(view, timed_out);
   if (!props->recovery_from_) return;
   const auto auth = props->connection_auth_.Get();
   if (manual && !pending_reconnects_.count(id) && !auth.retry_after) {
@@ -7120,11 +7189,17 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
   }
   stream->set_game_cursor_x(game_cursor_x);
   stream->set_audio_enabled(props->audio_capture_button_pressed_);
+#ifndef __OHOS__
+  const bool microphone_available = status == MiniRtcConnectionConnected && props->microphone_supported_;
+  stream->set_microphone_visible(microphone_available);
+  // Consume the restore once, even if another window already owns the microphone.
+  if (visible && microphone_available && props->microphone_restore_pending_ &&
+      props->microphone_restore_pending_.exchange(false) && !props->wall_managed_ &&
+      !props->view_only_ && !microphone_target_ && microphone_capture_.CanRestore())
+    ToggleMicrophone(props);
+#endif
   using MicUi = RemoteSession::MicrophoneUi;
   const auto mic = props->microphone_ui_;
-#ifndef __OHOS__
-  stream->set_microphone_visible(status == MiniRtcConnectionConnected && props->microphone_supported_);
-#endif
   stream->set_microphone_active(mic == MicUi::sending);
   stream->set_microphone_pending(mic == MicUi::waiting);
   stream->set_microphone_error(mic == MicUi::busy || mic == MicUi::remote_error ||
@@ -7855,6 +7930,7 @@ void GuiApplication::SyncFileTransferNotifications() {
   ids.clear();
   uint64_t bytes = 0, total = 0, rate = 0;
   size_t active = 0, failed = 0, cancelled = 0, done_files = 0, file_count = 0;
+  bool receiver_at_limit = false;
   ui_->transfer_details_peer.clear();
   std::erase_if(ui_->transfer_notifications, [&](const auto& item) {
     const auto& notification = item.second;
@@ -7879,6 +7955,7 @@ void GuiApplication::SyncFileTransferNotifications() {
       }
     }
     ids.push_back(id);
+    receiver_at_limit |= info.receiver_at_limit;
     failed += info.batch ? std::max(size_t(info.status == Status::Failed), info.batch->failed)
                          : size_t(info.status == Status::Failed);
     cancelled += info.batch ? info.batch->cancelled : size_t(info.status == Status::Cancelled);
@@ -7965,6 +8042,9 @@ void GuiApplication::SyncFileTransferNotifications() {
   entry.speed = UiText(FormatTransferRate(static_cast<uint32_t>(std::min<uint64_t>(rate, UINT32_MAX))));
   entry.size = UiText(FormatFileSize(bytes) + " / " + FormatFileSize(total));
   component->set_entry(entry);
+  component->set_failure_reason(receiver_at_limit
+      ? UiText(localization::file_receive_limit_reached[localization_language_index_])
+      : slint::SharedString{});
   auto device = ids.size() == 1 ? first.remote_id : ui_->transfer_details_peer;
   if (!device.empty()) {
     const auto name = SessionDisplayName(device);
@@ -8878,6 +8958,7 @@ void GuiApplication::SetSessionViewOnly(const std::shared_ptr<RemoteSession>& se
       !gallery_group_control_id_.empty())
     ReleaseControl();
   if (view_only) {
+    session->microphone_restore_pending_ = false;
     if (microphone_target_ == session) StopMicrophone();
     session->clipboard_focused_ = false;
     session->legacy_display_input_.DiscardPending();

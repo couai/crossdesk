@@ -608,6 +608,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     @Published private(set) var microphoneRequest: UInt32 = 0
     @Published private(set) var microphoneSharing = false
     private var nextMicrophoneRequest: UInt32 = 0
+    private var microphoneRestorePending = false
     @Published var audioEnabled = true
     @Published private(set) var clipboardStatus = ""
     @Published private(set) var receivedClipboard = ""
@@ -619,6 +620,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     @Published private(set) var supportsNativePen = false
     @Published private(set) var supportsNativeTouch = false
     @Published private(set) var supportsRelativeMouse = false
+    @Published private(set) var supportsPreciseWheel = false
     @Published private(set) var supportsTextInput = false
     @Published private(set) var prefersImeKeys = false
     @Published private(set) var controlStatus = ""
@@ -1008,6 +1010,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         cancelPresenceProbe()
         activeHistory = history
         activeRemoteID = identifier
+        microphoneRestorePending = appIsActive && !viewOnly
         resolutionPreferenceKey = RemoteDisplayResolutionStore.key(host: configuration.host,
             port: configuration.signalPort, remoteID: identifier)
         activeDisplayName = ""
@@ -1199,6 +1202,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         supportsNativeTouch = false
         supportsNativePen = false
         supportsRelativeMouse = false
+        supportsPreciseWheel = false
         supportsTextInput = false
         prefersImeKeys = false
         keyboardInputStatus = ""
@@ -1614,6 +1618,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         presenceUpdatedAt.removeValue(forKey: connection.remoteID)
         history.save(recentConnections)
         if let key = profileKey(for: connection.id) { removeDevicePreferences(for: key) }
+        UserDefaults.standard.removeObject(forKey: history.microphoneKey(for: connection.id))
         pendingCaptures.removeValue(forKey: history.account(for: connection.id))
         if activeRemoteID == connection.id { shouldCaptureThumbnail = false }
         RecentConnectionStore.removeThumbnail(named: history.thumbnailName(for: connection.id))
@@ -1841,7 +1846,21 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         if hasNetworkConsent && isConnected { bridge.setAudioEnabled(listening) }
     }
 
+    private var microphoneIdentity: String {
+        activeRemoteID.contains(":") ? verifiedHostKey : activeRemoteID
+    }
+
+    private func restoreMicrophoneIfReady() {
+        guard microphoneRestorePending, isConnected, supportsMicrophone else { return }
+        microphoneRestorePending = false
+        guard let activeHistory, !microphoneIdentity.isEmpty,
+              UserDefaults.standard.string(forKey: activeHistory.microphoneKey(for: activeRemoteID)) == microphoneIdentity,
+              AVAudioSession.sharedInstance().recordPermission == .granted else { return }
+        startMicrophone()
+    }
+
     private func stopMicrophone() {
+        microphoneRestorePending = false
         guard microphoneRequest != 0 else { return }
         microphoneRequest = 0
         microphoneSharing = false
@@ -1849,8 +1868,19 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
     }
 
     func toggleMicrophone() {
-        if microphoneRequest != 0 { stopMicrophone(); return }
-        guard appIsActive, hasNetworkConsent, isConnected, !viewOnly, supportsMicrophone else { return }
+        if microphoneRequest != 0 {
+            stopMicrophone()
+            if let activeHistory {
+                UserDefaults.standard.removeObject(forKey: activeHistory.microphoneKey(for: activeRemoteID))
+            }
+            return
+        }
+        startMicrophone()
+    }
+
+    private func startMicrophone() {
+        guard microphoneRequest == 0, appIsActive, hasNetworkConsent, isConnected, !viewOnly, supportsMicrophone else { return }
+        microphoneRestorePending = false
         nextMicrophoneRequest = nextMicrophoneRequest == .max ? 1 : nextMicrophoneRequest + 1
         let request = nextMicrophoneRequest
         microphoneRequest = request
@@ -1870,8 +1900,11 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
 
     func rtcBridge(_ bridge: CrossDeskRTCBridge, microphoneRequest request: UInt32,
                    sharing: Bool, error: String) {
-        guard request == microphoneRequest else { return }
+        guard request != 0, request == microphoneRequest else { return }
         microphoneSharing = sharing
+        if sharing, let activeHistory, !microphoneIdentity.isEmpty {
+            UserDefaults.standard.set(microphoneIdentity, forKey: activeHistory.microphoneKey(for: activeRemoteID))
+        }
         if !sharing { microphoneRequest = 0 }
         if !error.isEmpty { controlStatus = NSLocalizedString(error, comment: "") }
     }
@@ -2056,8 +2089,10 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         return true
     }
 
-    func sendScroll(x: Float, y: Float, deltaX: Int, deltaY: Int) {
-        bridge.sendScrollX(x, y: y, deltaX: deltaX, deltaY: preferences.invertWheel ? -deltaY : deltaY)
+    func sendScroll(x: Float, y: Float, delta: RemoteScrollDelta) {
+        let invert = delta.vertical && preferences.invertWheel
+        bridge.sendScrollX(x, y: y, vertical: delta.vertical,
+                           amount: invert ? -delta.amount : delta.amount, precise: delta.precise)
     }
 
     func sendKeyStroke(_ keyCode: UInt) {
@@ -2162,6 +2197,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
             if videoSettings.requestID == 0 { updateVideoSettings() }
             checkRemoteVersionIfNeeded()
             recordSuccessfulConnectionIfNeeded()
+            restoreMicrophoneIfReady()
             presentWindowsUnlockIfReady()
             updateAudioPlayback()
             AppOrientation.setSessionOrientation(preferences.orientation)
@@ -2314,16 +2350,17 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
                    displaySizes remoteDisplaySizes: [NSValue],
                    supportsVideoSettings: Bool, supportsHighFrameRate: Bool,
                    supportsTextInput: Bool, prefersImeKeys: NSNumber?,
-                   supportsRelativeMouse: Bool, supportsNativeTouch: Bool,
+                   supportsRelativeMouse: Bool, supportsPreciseWheel: Bool, supportsNativeTouch: Bool,
                    supportsNativePen: Bool, supportsMicrophone: Bool, lockOnDisconnect: NSNumber?,
                    otherControllersConnected: Bool) {
         self.lockOnDisconnect = lockOnDisconnect?.boolValue
         self.otherControllersConnected = otherControllersConnected
         self.supportsMicrophone = supportsMicrophone
-        if !supportsMicrophone { stopMicrophone() }
+        if !supportsMicrophone && microphoneRequest != 0 { stopMicrophone() }
         self.supportsNativePen = supportsNativePen
         self.supportsNativeTouch = supportsNativeTouch
         self.supportsRelativeMouse = supportsRelativeMouse
+        self.supportsPreciseWheel = supportsPreciseWheel
         self.supportsTextInput = supportsTextInput
         let previouslySupported = videoSettings.supported
         videoSettings.setSupported(supportsVideoSettings, highFrameRate: supportsHighFrameRate)
@@ -2339,6 +2376,7 @@ final class RemoteSessionModel: NSObject, ObservableObject, CrossDeskRTCBridgeDe
         updateAudioPlayback()
         remoteAppVersion = appVersion
         remotePlatform = RemoteHostPlatform(rawValue: platform) ?? .unknown
+        restoreMicrophoneIfReady()
         reloadKeyboardMapping()
         self.prefersImeKeys = remotePlatform == .windows ||
             (remotePlatform == .macos && (prefersImeKeys?.boolValue ?? true))
