@@ -487,15 +487,6 @@ void PeerEventHandler::ProcessConnectionStatus(MiniRtcConnectionStatus status,
   if (!props) {
     if (status == MiniRtcConnectionConnected) {
       if (!runtime->BeginControllerTrust(remote_id, handler)) return;
-      // Set the sender policy before capture starts, including for legacy
-      // controllers that never send a live video settings request.
-      if (!runtime->UsesHostMirror(remote_id)) {
-        const auto wire_id = handler->WireId(remote_id);
-        const auto preview = runtime->preview_subscriptions_.Get(remote_id);
-        if (!PreviewSubscriptions::ApplyVideoMinimums(
-                handler->BoundPeer(runtime->peer_), wire_id, preview))
-          LOG_WARN("Could not set desktop video minimums");
-      }
       if (connected_at <= 0) connected_at = std::time(nullptr);
       runtime->BeginDisplayResolutionStartup(remote_id, handler);
     } else {
@@ -608,7 +599,7 @@ void PeerEventHandler::ProcessConnectionStatus(MiniRtcConnectionStatus status,
           props->gallery_video_latency_->Reset();
           props->gallery_frame_timing_ = {};
         }
-        props->traversal_mode_ = MiniRtcTraversalUnknown;
+        const auto last_path = props->traversal_mode_.exchange(MiniRtcTraversalUnknown);
         props->enable_mouse_control_ = false;
         props->display_windows_supported_ = false;
         props->display_input_supported_ = false;
@@ -701,6 +692,11 @@ void PeerEventHandler::ProcessConnectionStatus(MiniRtcConnectionStatus status,
 
         if (status == MiniRtcConnectionClosed) {
           props->remote_close_pending_.store(true, std::memory_order_release);
+        } else if (status == MiniRtcConnectionFailed && props->was_connected_ &&
+                   last_path == MiniRtcTraversalP2P) {
+          // MiniRTC reports the last path but no failure cause. Offer a manual
+          // retry only after input, audio and the previous image are retired.
+          props->direct_retry_pending_ = true;
         }
 
         break;
