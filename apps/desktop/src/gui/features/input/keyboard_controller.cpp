@@ -91,20 +91,6 @@ void PopulateWindowsKeyMetadataFromVk(int key_code, uint32_t* scan_code_out,
 }
 
 #if _WIN32
-constexpr uint32_t kSecureDesktopInputLogIntervalMs = 2000;
-
-void LogSecureDesktopInputBlocked(uint32_t* last_tick, const char* stage) {
-  const uint32_t now = static_cast<uint32_t>(SDL_GetTicks());
-  if (*last_tick != 0 && now - *last_tick < kSecureDesktopInputLogIntervalMs) {
-    return;
-  }
-  *last_tick = now;
-  LOG_WARN(
-      "local secure-desktop input blocked, stage={}, normal SendInput path "
-      "cannot drive the Windows password UI",
-      stage ? stage : "");
-}
-
 bool IsTransientSecureDesktopInputFailure(const nlohmann::json& response,
                                           bool is_down) {
   return response.is_object() &&
@@ -786,14 +772,9 @@ bool KeyboardController::InjectRemoteKey(int key_code, bool is_down,
               return {false, false};
             }
 
-            LogSecureDesktopInputBlocked(
-                &owner_.last_local_secure_input_block_log_tick_,
-                owner_.WindowsInputStage().c_str());
-            LOG_WARN(
-                "Secure desktop keyboard injection failed, key_code={}, "
-                "is_down={}, "
-                "response={}",
-                key_code, is_down, response);
+            if (ShouldLogWindowsInputFailure())
+              LOG_WARN("Windows service keyboard injection failed, stage={}, "
+                       "is_down={}, response={}", owner_.WindowsInputStage(), is_down, response);
             return {};
           }
           return {true, false};
@@ -825,7 +806,25 @@ InputOutcome KeyboardController::ApplyRemoteEvent(const std::string& remote_id,
   }
   state.packet.Reset();
 #endif
-#ifdef __APPLE__
+#if defined(__linux__) && !defined(__OHOS__)
+  // Only an explicit down from the same peer can repeat a press. Heartbeats
+  // reconcile held keys separately and must never generate extra keystrokes.
+  if (is_down && !IsKeyboardModifier(key.key_code) &&
+      !IsKeyboardLock(key.key_code)) {
+    const auto held = state.pressed_keys.find(key.Id());
+    if (held != state.pressed_keys.end() &&
+        owner_.devices_.NeedsKeyRepeatRelease()) {
+      const auto& previous = held->second;
+      if (!InjectRemoteKey(previous.key_code, false, previous.scan_code,
+                           previous.extended)) {
+        state.last_seen_tick = static_cast<uint32_t>(SDL_GetTicks());
+        return InputOutcome::failed;
+      }
+      // If the new down fails, the next heartbeat can restore the press.
+      state.pressed_keys.erase(held);
+    }
+  }
+#elif defined(__APPLE__)
   // macOS toggles its HID lock explicitly. Deduplicate against this peer's
   // reconciled keys, which are also cleared on disconnect.
   if (key.key_code == kVkCapsLock &&
@@ -953,7 +952,8 @@ InputOutcome KeyboardController::InjectRemoteText(const std::string& text) {
         const std::string error =
             json.is_object() ? json.value("error", "") : "invalid_response";
         // No text or raw reply in diagnostics; commits may be passwords.
-        LOG_WARN("Secure desktop text injection failed: error={}", error);
+        if (ShouldLogWindowsInputFailure())
+          LOG_WARN("Secure desktop text injection failed: error={}", error);
         return {false, IsDesktopInputSetupPending(error)};
       });
   return injected ? InputOutcome::applied : InputOutcome::failed;

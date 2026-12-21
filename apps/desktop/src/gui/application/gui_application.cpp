@@ -1524,6 +1524,9 @@ struct GuiApplication::StreamView {
 };
 
 struct GuiApplication::SlintUi {
+  wol::Diagnostics wake_diagnostics;
+  std::string wake_server;
+  std::chrono::steady_clock::time_point wake_refresh{};
   slint::Timer pointer_timer;
   std::optional<RemoteAction> pending_move;
   std::weak_ptr<RemoteSession> move_session;
@@ -1858,6 +1861,7 @@ int GuiApplication::Run(bool login_launch) {
   }
 #endif
   InitializeTrustedDevices(path_manager_->GetConfigPath() / "trusted-devices");
+  wake_.Load(path_manager_->GetConfigPath() / "wake");
 #ifdef __APPLE__
   StartMacPermissionMigration(false);
 #endif
@@ -2024,7 +2028,6 @@ bool GuiApplication::InitializeSettings() {
 
 bool GuiApplication::InitializeSDL() {
 #if (defined(__linux__) && !defined(__OHOS__)) && !defined(__APPLE__)
-  ConfigureLinuxCudaGraphics();
   // Standard Wayland top-level windows cannot choose an absolute screen
   // position. Use the session's XWayland compatibility server for the GUI so
   // auxiliary windows such as the controlled-side status window can be
@@ -2120,6 +2123,7 @@ void GuiApplication::InitializeUi() {
   // Detect the desktop session before temporarily hiding Wayland variables
   // for the XWayland GUI backend below.
   const bool is_wayland_session = IsWaylandSession();
+  LogLinuxGraphicsStartup(SDL_GetCurrentVideoDriver(), use_xwayland_gui_);
   // Winit prefers Wayland whenever WAYLAND_DISPLAY/WAYLAND_SOCKET is present.
   // Hide them only while Slint selects its process-wide window backend, then
   // restore the environment before the rest of the application starts.
@@ -2150,6 +2154,32 @@ void GuiApplication::InitializeUi() {
         LOG_INFO("Slint main window first draw after show: renderer={}, OpenGL={}",
                  renderer ? renderer : "unknown", version ? version : "unknown");
       });
+#elif defined(__linux__) && !defined(__OHOS__)
+  // Query Slint's current context once. A separate GL probe can select a
+  // different GPU on hybrid desktops.
+  const auto main_error = ui_->main->window().set_rendering_notifier(
+      [logged = false](slint::RenderingState state, slint::GraphicsAPI api) mutable {
+        if (logged || state != slint::RenderingState::AfterRendering) return;
+        logged = true;
+        if (api != slint::GraphicsAPI::OpenGL && api != slint::GraphicsAPI::OpenGLES) {
+          LOG_INFO("Linux graphics: Slint main window first draw, graphics API={}",
+                   static_cast<int>(api));
+          return;
+        }
+        const auto gl_string = [](GLenum key) {
+          const auto* value = reinterpret_cast<const char*>(glGetString(key));
+          return value ? value : "unknown";
+        };
+        LOG_INFO("Linux graphics: Slint main window first draw, vendor={}, "
+                 "renderer={}, OpenGL={}",
+                 gl_string(GL_VENDOR), gl_string(GL_RENDERER), gl_string(GL_VERSION));
+      });
+  if (main_error == slint::SetRenderingNotifierError::Unsupported) {
+    LOG_INFO("Linux graphics: Slint backend does not support first draw "
+             "notifications (e.g. software rendering)");
+  } else if (main_error) {
+    LOG_WARN("Linux graphics: Slint main window rendering notifier already set");
+  }
 #else
   const auto main_error = ui_->main->window().set_rendering_notifier(
       [](slint::RenderingState, slint::GraphicsAPI) {});
@@ -2384,6 +2414,7 @@ void GuiApplication::InitializeUi() {
     for (const auto& id : ids) CloseServerController(id);
   });
   BindMainCallbacks();
+  BindWakeCallbacks();
   BindMainCallbacks(true);
   InitializeSystemTray();
   UpdateLocalization();
@@ -3049,12 +3080,17 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     }
     return {};
   });
-  main->on_recent_delete([this](slint::SharedString id) {
+  main->on_recent_delete([this, main](slint::SharedString id) {
     const std::string remote_id(id);
     const auto connection = std::find_if(
         recent_connections_.begin(), recent_connections_.end(),
         [&](const auto& entry) { return entry.second.remote_id == remote_id; });
     if (connection != recent_connections_.end()) {
+      if (connection->second.controller_id.empty() &&
+          !wake_.Remove(config_center_->ActiveServer().Key(), remote_id)) {
+        main->set_connection_input_error(UiText(localization::Literal("原设置已保留。", localization_language_index_)));
+        return;
+      }
       if (thumbnail_->DeleteThumbnail(connection->first) != 0) return;
       if (auto session = FindRemoteSession(remote_id);
           session && !session->lan_session_ && !session->was_connected_) {
@@ -4082,6 +4118,7 @@ void GuiApplication::Tick() {
 #ifdef _WIN32
   PollWindowsPathDialog();
   TickLocalHost();
+  TickHostTrustUpdate();
 #endif
   TickLan();
   TickControllerTrust();
@@ -4372,6 +4409,7 @@ void GuiApplication::Tick() {
     ui_->recent_preview_images.clear();
   }
   HandleConnectionStatusChange();
+  TickWake();
   HandlePendingPresenceProbe();
   HandlePresenceProbeTimeout();
   HandlePrivacy();
@@ -5255,16 +5293,11 @@ void GuiApplication::UpdateLocalization() {
   ConfigureWindowsSlintFontFallback(locale);
   const bool available = SupportsServiceAutostart();
   for (const auto& main : {ui_->main, ui_->wall}) {
-    main->set_service_autostart_platform(true);
     main->set_autostart_available(available);
-    main->set_service_autostart_hint(UiText(localization::Literal(available
-        ? "开机后无需登录即可连接；登录后继续使用同一 ID、密码和完整功能。建议为无人值守设备开启“连接断开后锁屏”。"
-        : "开机自启需要安装版 Release；便携版和 Debug 不支持无人值守服务。", language)));
   }
 #elif defined(__linux__) && !defined(__OHOS__)
   if (platform::SupportsX11LoginAutostart()) {
     for (const auto& main : {ui_->main, ui_->wall}) {
-      main->set_service_autostart_platform(true);
       main->set_service_autostart_hint(UiText(localization::Literal(
           "开启后可用本机 ID 和连接密码远控 X11 登录界面。登录后请用同一 ID 重新连接。", language)));
     }
@@ -7042,6 +7075,7 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
   bool lock_pending = false;
   bool remote_update_available = false;
   std::optional<bool> remote_service_available;
+  bool elevated_input_blocked = false;
   bool wayland_share_ended = false;
   std::string remote_version;
   HostPlatform remote_platform = HostPlatform::Unknown;
@@ -7053,6 +7087,7 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
     lock_pending = props->disconnect_lock_request_.id != 0;
     remote_platform = props->remote_platform_;
     remote_service_available = props->remote_service_available_;
+    elevated_input_blocked = props->remote_elevated_input_blocked_;
     if (props->net_traffic_stats_button_pressed_) remote_version = props->remote_app_version_;
     wayland_share_ended = props->wayland_share_ended_;
     // Wait for host_info: a version still in transit is not a legacy peer.
@@ -7104,6 +7139,10 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
   const bool windows_host = remote_platform == HostPlatform::Windows;
   stream->set_shortcuts_visible(windows_host);
   stream->set_secure_attention_available(windows_host && remote_service_available == true);
+  stream->set_input_warning(UiText(
+      windows_host && elevated_input_blocked && !props->view_only_
+          ? localization::remote_elevated_input_blocked[localization_language_index_]
+          : std::string{}));
   stream->set_service_warning(UiText(
       windows_host && remote_service_available == false
           ? localization::remote_service_unavailable_message[localization_language_index_]
@@ -7132,6 +7171,13 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
               : std::string{}));
   stream->set_mouse_control_enabled(props->control_mouse_);
   stream->set_view_only(props->view_only_);
+  if (visible || status != MiniRtcConnectionConnected) {
+    using BrowserStatus = FileTransferManager::BrowserStatus;
+    const auto browser = status == MiniRtcConnectionConnected
+        ? transfers_.BrowserStatusFor(props->remote_id_) : BrowserStatus::Unavailable;
+    stream->set_file_browser_supported(browser != BrowserStatus::Unavailable);
+    stream->set_file_browser_requested(browser == BrowserStatus::Requested);
+  }
   if (props->toolbar_save_failed_.exchange(false))
     stream->invoke_show_drop_error(UiText(
         localization::Literal("保存失败，请重试", localization_language_index_)));
@@ -7571,14 +7617,181 @@ void GuiApplication::ScheduleNextVideoFrame() {
                          [this] { ScheduleNextVideoFrame(); });
 }
 
+bool GuiApplication::SendWakeSignal(const nlohmann::json& message) {
+  if (server_switching_ || !IdConnectionsAllowed() || !signal_connected_ || !HasRegistration())
+    return false;
+  const auto wire = message.dump();
+  return SendRegistrationMessage(wire.data(), wire.size()) == 0;
+}
+
+namespace {
+int WakeFeedback(wol::WakeManager::State state) {
+  using State = wol::WakeManager::State;
+  switch (state) {
+    case State::Sending: return 302;
+    case State::Waiting: return 303;
+    case State::Ready: return 166;
+    case State::Failed: return 304;
+    case State::Unavailable: return 305;
+    case State::Timeout: return 306;
+    case State::Invalid: return 307;
+    case State::Untrusted: return 308;
+    default: return 0;
+  }
+}
+}  // namespace
+
+void GuiApplication::BindWakeCallbacks() {
+  auto& dialog = ui_->main->global<ui::WakeUi>();
+#ifdef _WIN32
+  dialog.set_available(true);
+#endif
+  dialog.on_action([this](slint::SharedString command, slint::SharedString value) {
+    auto& view = ui_->main->global<ui::WakeUi>();
+    const std::string action(command);
+    const auto server = config_center_->ActiveServer().Key();
+    if (action == "cancel") {
+      wake_.Cancel();
+      view.set_opened(false);
+      view.set_busy(false);
+      return;
+    }
+    if (wake_.Busy()) return;
+    view.set_feedback(0);
+    if (action == "inspect") {
+#ifdef _WIN32
+      auto& report = ui_->wake_diagnostics;
+      report = wol::Inspect();
+      const auto text = [this](const char* key) {
+        return localization::Literal(key, localization_language_index_);
+      };
+      const auto state = [&](std::optional<bool> option) {
+        return text(!option ? "未知" : *option ? "开启" : "未启用");
+      };
+      std::vector<slint::SharedString> names, details;
+      int selected = 0;
+      for (const auto& adapter : report.adapters) {
+        if (adapter.endpoint.mac == wake_.LocalMac()) selected = static_cast<int>(names.size());
+        names.push_back(UiText(adapter.name + "   ·   " + adapter.endpoint.mac));
+        const auto ip = adapter.endpoint.ipv4.empty() ? text("未连接") : adapter.endpoint.ipv4;
+        details.push_back(UiText(std::string("IPv4    ") + ip + "\nWake on Magic Packet    " +
+            state(adapter.magic_packet) + "\n" + text("快速启动") + "    " + state(report.fast_startup) +
+            "\n" + text("开机自启") + "    " + state(IsUnattendedEnabled())));
+      }
+      view.set_adapters(std::make_shared<slint::VectorModel<slint::SharedString>>(std::move(names)));
+      view.set_details(std::make_shared<slint::VectorModel<slint::SharedString>>(std::move(details)));
+      view.set_selected(selected);
+      view.set_share(!wake_.LocalMac().empty());
+      view.set_device("");
+      view.set_opened(true);
+#endif
+      return;
+    }
+    const std::string id(action == "open" ? value : view.get_device());
+    if (id.empty()) {
+      const auto index = static_cast<size_t>(view.get_selected());
+      const auto& adapters = ui_->wake_diagnostics.adapters;
+      if (view.get_share() && index >= adapters.size()) { view.set_feedback(7); return; }
+      if (!wake_.Select(view.get_share() ? adapters[index].endpoint : wol::Endpoint{})) {
+        view.set_feedback(2);
+        return;
+      }
+#ifdef _WIN32
+      if (managed_host_frontend_ && local_host_) SendLocalHostHello();
+      RefreshHostCapabilities();
+#endif
+      view.set_opened(false);
+      return;
+    }
+    const auto row = std::find_if(recent_connections_.begin(), recent_connections_.end(),
+        [&](const auto& item) { return item.second.remote_id == id && item.second.controller_id.empty(); });
+    if (row == recent_connections_.end() || server_switching_) { view.set_opened(false); return; }
+    const auto& recent = row->second;
+    const bool lan = Thumbnail::IsLanRecordId(id);
+    if (action == "open") {
+      wake_.Cancel();
+      const auto p = wake_.Get(server, id);
+      ui_->wake_server = server;
+      view.set_device(value);
+      view.set_name(UiText(settings_.RecentConnectionDisplayName(recent)));
+      view.set_lan(lan);
+      view.set_mac(UiText(p.endpoint.mac));
+      view.set_ipv4(UiText(p.endpoint.ipv4.empty() && lan ? recent.lan.address : p.endpoint.ipv4));
+      view.set_proxy(UiText(p.proxy));
+      view.set_controller(UiText(p.controller));
+      view.set_relay(!p.controller.empty());
+      view.set_busy(false);
+      view.set_opened(true);
+      return;
+    }
+    if (!lan && server != ui_->wake_server) { view.set_opened(false); return; }
+    wol::Profile profile;
+    profile.endpoint = {std::string(view.get_mac()), std::string(view.get_ipv4())};
+    if (!lan) {
+      if (view.get_relay()) {
+        profile.controller = CompactPeerId(std::string(view.get_controller()));
+        if (profile.controller.empty()) { view.set_feedback(308); return; }
+      } else {
+        profile.proxy = CompactPeerId(std::string(view.get_proxy()));
+      }
+    }
+    const auto configured = wake_.Configure(server, id, client_id_, profile, trusted_devices_.get());
+    if (configured != wol::WakeManager::State::Idle) {
+      view.set_feedback(configured == wol::WakeManager::State::Failed ? 2 : WakeFeedback(configured));
+      return;
+    }
+    if (action != "wake" || view.get_relay()) { view.set_opened(false); return; }
+    if (!lan) {
+      device_presence_cache_.Forget(id);
+      need_to_send_recent_connections_ = true;
+    }
+    wake_.Start(server, id, client_id_, lan ? recent.lan.address : "", recent.lan.port,
+                trusted_devices_.get(), [this](const auto& j) { return SendWakeSignal(j); });
+    view.set_busy(wake_.Busy());
+    view.set_feedback(WakeFeedback(wake_.Status()));
+  });
+}
+
+void GuiApplication::TickWake() {
+#ifdef _WIN32
+  if (wake_.RefreshAdapter()) {
+    if (managed_host_frontend_ && local_host_) SendLocalHostHello();
+    RefreshHostCapabilities();
+  }
+#endif
+  const auto server = config_center_->ActiveServer().Key();
+  wake_.Tick(server, client_id_, !server_switching_ && IdConnectionsAllowed() &&
+      signal_connected_ && HasRegistration(), trusted_devices_.get(),
+      [this](const auto& j) { return SendWakeSignal(j); },
+      [this](const auto& id) { return device_presence_cache_.IsOnline(id); });
+  auto& view = ui_->main->global<ui::WakeUi>();
+  if (!view.get_busy()) return;
+  if (wake_.Busy() && !view.get_lan() && std::chrono::steady_clock::now() >= ui_->wake_refresh) {
+    need_to_send_recent_connections_ = true;
+    ui_->wake_refresh = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  }
+  const int feedback = WakeFeedback(wake_.Status());
+  if (view.get_feedback() != feedback) view.set_feedback(feedback);
+  if (wake_.Busy()) return;
+  view.set_busy(false);
+  if (wake_.Status() == wol::WakeManager::State::Ready && view.get_auto_connect()) {
+    const auto id = wake_.Target();
+    wake_.Cancel();
+    view.set_opened(false);
+    ConnectFromUi(id, ui_->main->get_connect_view_only());
+  }
+}
+
 void GuiApplication::BindTrustedDeviceCallbacks(bool gallery_window) {
   const auto main = ui_->Window(gallery_window);
-  main->on_trust_action([this, main](
+  main->on_trust_action([this, main, gallery_window](
       slint::SharedString action, slint::SharedString id, slint::SharedString key) {
     const auto message = [this](const char* text) {
       return UiText(localization::Literal(text, localization_language_index_));
     };
     const bool copying = action == "copy";
+    if (main->get_trust_update_pending() && !copying && action != "open" && action != "close")
+      return;
     const auto set_error = [&](const char* text) {
       if (copying) main->set_trust_copy_error(message(text));
       else main->set_trusted_devices_error(message(text));
@@ -7592,6 +7805,14 @@ void GuiApplication::BindTrustedDeviceCallbacks(bool gallery_window) {
       main->set_trusted_devices_notice("");
     }
     if (action == "open" || action == "close") {
+#ifdef _WIN32
+      // Cancel an unsent command and discard late feedback for this dialog.
+      // A sent change will still arrive through the normal host snapshot.
+      if (action == "close" && host_trust_update_ && host_trust_update_->gallery == gallery_window) {
+        host_trust_update_.reset();
+        for (auto& window : {ui_->main, ui_->wall}) window->set_trust_update_pending(false);
+      }
+#endif
       main->set_trust_pairing_input("");
       SyncTrustedDevices();
       return;
@@ -7607,26 +7828,43 @@ void GuiApplication::BindTrustedDeviceCallbacks(bool gallery_window) {
         if (SDL_SetClipboardText(text.c_str()))
           main->set_trust_copy_notice(message("配对信息已复制。"));
         else set_error("无法访问剪贴板，请重试。");
-      } else if (action == "import") {
+        return;
+      }
+      const bool importing = action == "import";
+      std::optional<TrustedDevices::Device> device;
+      if (importing) {
         const auto input = std::string(main->get_trust_pairing_input());
         if (input.empty()) return;
-        const auto device = TrustedDevices::ParsePairingInfo(input);
+        device = TrustedDevices::ParsePairingInfo(input);
         if (!device) {
           set_error("配对信息无效，请从控制端重新复制。");
           return;
         }
-        // The Add action approves the current input. Import only updates the
-        // list; a live connection must still complete its own authentication.
-        const bool existing = trusted_devices_->Contains(device->public_key);
-        if (existing ? PublishSharedIdentity() : AddTrustedDevice(*device)) {
-          main->set_trusted_devices_notice(message(existing
-              ? "已在可信列表中" : "已加入可信设备。"));
-          main->set_trust_pairing_input("");
-        } else set_error("无法更新可信设备，请检查列表容量和存储权限后重试。");
-      } else if ((action == "add" && !TrustController(std::string(id), std::string(key))) ||
-                 (action == "remove" && !RemoveTrustedDevice(std::string(key)))) {
-        set_error("无法更新可信设备，请检查列表容量和存储权限后重试。");
+      } else if (action == "add") {
+        const auto controller = std::string(id);
+        if (IsAuthorizedController(controller)) device = VerifiedController(controller);
+        if (!device || device->public_key != std::string(key)) {
+          set_error("对等连接已断开");
+          return;
+        }
+      } else if (action != "remove") return;
+#ifdef _WIN32
+      if (managed_host_frontend_) {
+        nlohmann::json command = device
+            ? nlohmann::json{{"op", "trust_add"}, {"key", device->public_key},
+                             {"name", device->name}, {"device", device->device_id}}
+            : nlohmann::json{{"op", "trust_remove"}, {"key", std::string(key)}};
+        command["request"] = ++next_trust_request_;
+        host_trust_update_ = HostTrustUpdate{std::move(command),
+            action == "add" ? std::string(id) : std::string{}, gallery_window, importing,
+            GetTickCount64() + 5000};
+        for (auto& window : {ui_->main, ui_->wall}) window->set_trust_update_pending(true);
+        main->set_trusted_devices_notice(message("正在等待后台宿主确认设置"));
+        return;
       }
+#endif
+      FinishTrustUpdate(gallery_window, importing,
+          device ? AddTrustedDevice(*device) : RemoveTrustedDevice(std::string(key)));
     } catch (const std::exception&) {
       set_error(copying ? "无法复制配对信息，请重试。"
                         : "无法更新可信设备，请检查列表容量和存储权限后重试。");
@@ -7634,6 +7872,76 @@ void GuiApplication::BindTrustedDeviceCallbacks(bool gallery_window) {
     SyncTrustedDevices();
   });
 }
+
+void GuiApplication::FinishTrustUpdate(bool gallery, bool importing, TrustUpdateResult result) {
+  auto& main = ui_->Window(gallery);
+  main->set_trusted_devices_notice("");
+  const auto message = [this](const char* text) {
+    return UiText(localization::Literal(text, localization_language_index_));
+  };
+  if (result == TrustUpdateResult::Disconnected) {
+    main->set_trusted_devices_error(message("对等连接已断开"));
+  } else if (result == TrustUpdateResult::OtherSession) {
+    main->set_trusted_devices_error(UiText(localization::host_other_session[localization_language_index_]));
+  } else if (result == TrustUpdateResult::Unconfirmed) {
+    main->set_trusted_devices_error(message("未能确认可信设备更新。请检查 CrossDesk 后台服务和可信列表后重试。"));
+  } else if (result == TrustUpdateResult::SyncError) {
+    main->set_trusted_devices_error(message("可信列表已更改，但同步失败。请检查存储权限后重试。"));
+  } else if (result == TrustUpdateResult::StorageError) {
+    main->set_trusted_devices_error(message("无法更新可信设备，请检查列表容量和存储权限后重试。"));
+  } else if (importing) {
+    main->set_trusted_devices_notice(message(result == TrustUpdateResult::Existing
+        ? "已在可信列表中" : "已加入可信设备。"));
+    main->set_trust_pairing_input("");
+  }
+}
+
+#ifdef _WIN32
+void GuiApplication::TickHostTrustUpdate() {
+  if (!host_trust_update_) return;
+  auto& pending = *host_trust_update_;
+  const auto now = GetTickCount64();
+  const bool connected = local_host_ && local_host_->Connected();
+  if (now >= pending.deadline || (pending.generation &&
+      (!connected || pending.generation != local_host_->Generation()))) {
+    LOG_WARN("Trusted device update unconfirmed: sent={}, host_connected={}",
+             pending.generation != 0, connected);
+    FinishHostTrustUpdate(TrustUpdateResult::Unconfirmed);
+    return;
+  }
+  // Retry only until queued. Never replay a possibly committed change after
+  // a disconnect, even if the GUI attaches to a new host immediately.
+  if (pending.generation || now < pending.retry_at) return;
+  if (!connected) {
+    if (service_host_in_other_session_) FinishHostTrustUpdate(TrustUpdateResult::OtherSession);
+    return;
+  }
+  const auto generation = local_host_->Generation();
+  if (!generation) return;
+  // A live candidate may have disconnected or changed while the pipe was busy.
+  if (!pending.controller.empty()) {
+    const auto device = VerifiedController(pending.controller);
+    if (!device || device->public_key != pending.command.at("key").get_ref<const std::string&>() ||
+        !IsAuthorizedController(pending.controller)) {
+      FinishHostTrustUpdate(TrustUpdateResult::Disconnected);
+      return;
+    }
+  }
+  if (local_host_->Send(pending.command, generation)) {
+    pending.generation = generation;
+    pending.deadline = now + 10000;
+  } else {
+    pending.retry_at = now + 250;
+  }
+}
+
+void GuiApplication::FinishHostTrustUpdate(TrustUpdateResult result) {
+  const auto& pending = *host_trust_update_;
+  for (auto& window : {ui_->main, ui_->wall}) window->set_trust_update_pending(false);
+  FinishTrustUpdate(pending.gallery, pending.importing, result);
+  host_trust_update_.reset();
+}
+#endif
 
 void GuiApplication::SyncTrustedDevices() {
   if (!ui_->main->get_trusted_devices_open() && !ui_->wall->get_trusted_devices_open()) return;

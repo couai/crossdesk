@@ -47,8 +47,6 @@ namespace crossdesk {
 
 namespace {
 #if _WIN32
-constexpr uint32_t kSecureDesktopInputLogIntervalMs = 2000;
-
 bool BuildAbsoluteMousePosition(const std::vector<DisplayInfo>& displays,
                                 int display_index, float normalized_x,
                                 float normalized_y, POINT& point) {
@@ -61,23 +59,6 @@ bool BuildAbsoluteMousePosition(const std::vector<DisplayInfo>& displays,
   point.x = MouseDisplayCoordinate(normalized_x, bounds->left, bounds->right - bounds->left);
   point.y = MouseDisplayCoordinate(normalized_y, bounds->top, bounds->bottom - bounds->top);
   return true;
-}
-
-void LogSecureDesktopInputBlocked(uint32_t *last_tick, const char *side,
-                                  const char *stage) {
-  if (last_tick == nullptr) {
-    return;
-  }
-
-  const uint32_t now = static_cast<uint32_t>(SDL_GetTicks());
-  if (*last_tick != 0 && now - *last_tick < kSecureDesktopInputLogIntervalMs) {
-    return;
-  }
-
-  *last_tick = now;
-  LOG_WARN("{} secure-desktop input blocked, stage={}, normal SendInput path "
-           "cannot drive the Windows password UI",
-           side != nullptr ? side : "unknown", stage != nullptr ? stage : "");
 }
 
 #endif
@@ -624,6 +605,13 @@ void PeerEventHandler::OnReceiveDataBuffer(
 
     if (is_client_mode) {
       if (props && source_id == props->control_data_label_) {
+        if (json_str.find("\"wake_on_lan\"") != std::string::npos) {
+          const auto message = nlohmann::json::parse(json_str, nullptr, false);
+          const auto info = message.find("host_info");
+          if (info != message.end() && info->contains("wake_on_lan"))
+            runtime->wake_.Learn(runtime->config_center_->ActiveServer().Key(),
+                                 props->DeviceRecordId(), info->at("wake_on_lan"));
+        }
         std::lock_guard lock(props->display_resolution_mutex_);
         auto& state = props->display_resolution_;
         if (const auto confirmed = state.UpdateDisplays(std::move(remote_action.display_resolutions))) {
@@ -988,13 +976,10 @@ InputOutcome GuiRuntime::InjectRemoteMouse(const std::string& remote_id,
             return {devices_.SendMouseCommand(remote_action, display)};
           return {sent, IsDesktopInputSetupPending(error)};
         });
-    if (!delivered && !response.empty()) {
-      LogSecureDesktopInputBlocked(&last_local_secure_input_block_log_tick_,
-                                   "local", WindowsInputStage().c_str());
+    if (!delivered && !response.empty() && ShouldLogWindowsInputFailure()) {
       LOG_WARN(
-          "Secure desktop mouse injection failed, x={}, y={}, wheel={}, "
-          "flag={}, response={}",
-          remote_action.m.x, remote_action.m.y, remote_action.m.s,
+          "Windows service mouse injection failed, stage={}, flag={}, response={}",
+          WindowsInputStage(),
           static_cast<int>(remote_action.m.flag), response);
     }
     return delivered ? InputOutcome::applied : InputOutcome::failed;

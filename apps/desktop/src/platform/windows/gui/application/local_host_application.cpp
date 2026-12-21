@@ -72,11 +72,13 @@ void GuiRuntime::SendLocalHostHello() {
     lan_controller = !lan_controllers_.empty();
   }
   const bool clipboard_sync = clipboard_.SyncEnabled();
-  if (local_host_->Send({{"op", "hello"}, {"rtc_endpoint", kRtcEndpointVersion},
+  Json hello{{"op", "hello"}, {"rtc_endpoint", kRtcEndpointVersion},
           {"lan_controller", lan_controller}, {"clipboard_sync", clipboard_sync},
           {"privacy_on_connect", config_center_->IsEnablePrivacyScreen()},
           {"privacy_display_off", config_center_->GetPrivacyScreenMode() == PrivacyScreenMode::display_off},
-          {"privacy_requested", privacy_.Requested() || config_center_->IsEnablePrivacyScreen()}})) {
+          {"privacy_requested", privacy_.Requested() || config_center_->IsEnablePrivacyScreen()}};
+  wake_.Offer(hello);
+  if (local_host_->Send(hello)) {
     reported_lan_controller_ = lan_controller;
     reported_clipboard_sync_ = clipboard_sync;
   }
@@ -137,6 +139,7 @@ bool GuiRuntime::ForwardUserSessionData(const std::string& id,
           "Cannot forward user-session data on {}; reconnecting local frontend",
           stream);
       local_gui_ready_ = false;
+      wake_.UseFrontendOffer({});
       // Reset the mirrored sessions so an incomplete reliable stream fails
       // explicitly. Never fall through to file/clipboard handling as SYSTEM.
       local_host_->Reconnect();
@@ -358,6 +361,7 @@ void GuiApplication::TickLocalHost() {
       }
       if (unattended_host_) {
         if (op == "attached" || op == "hello" || op == "detached") {
+          wake_.UseFrontendOffer(op == "hello" ? message : Json{});
           frontend_clipboard_sync_ = op == "hello" && message.value("clipboard_sync", false);
           local_gui_ready_ = op != "detached";
           // Wait for the frontend to report whether it already owns a LAN session.
@@ -509,7 +513,8 @@ void GuiApplication::TickLocalHost() {
           // Authentication, credential changes and connection ownership stay
           // exclusively in the persistent host's own signaling exchange.
           if (IdConnectionsAllowed() && HasRegistration() &&
-              (type == "recent_connections_presence" || type == "announcements_list" || type == "device_invite"))
+              (type == "recent_connections_presence" || type == "announcements_list" || type == "device_invite" ||
+               type == "wake_routes" || type == "wake_device" || type == "wake_device_result"))
             SendRegistrationMessage(text.data(), text.size());
         } else if (op == "password") {
           if (!IdConnectionsAllowed()) continue;
@@ -623,10 +628,24 @@ void GuiApplication::TickLocalHost() {
           }
           LOG_INFO("Host signaling reconnect request accepted={}", accepted);
           PublishLocalHostStatus();
-        } else if (op == "trust_add") {
-          if (!AddTrustedDevice(ReadDevice(message))) error("Could not add trusted device");
-        } else if (op == "trust_remove") {
-          if (!RemoveTrustedDevice(message.at("key"))) error("Could not remove trusted device");
+        } else if (op == "trust_add" || op == "trust_remove") {
+          const auto result = op == "trust_add" ? AddTrustedDevice(ReadDevice(message))
+                                                : RemoveTrustedDevice(message.at("key"));
+          const bool ok = result == TrustUpdateResult::Saved || result == TrustUpdateResult::Existing;
+          if (message.contains("request")) {
+            // The control pipe preserves order. Apply the authoritative list
+            // in the frontend before reporting a successful write.
+            const bool sync_failed = result == TrustUpdateResult::SyncError;
+            if (ok || sync_failed) PublishLocalHostStatus();
+            if (!local_host_->Send({{"op", "trust_result"}, {"request", message.at("request")},
+                                    {"ok", ok}, {"existing", result == TrustUpdateResult::Existing},
+                                    {"sync_failed", sync_failed}},
+                                   generation)) {
+              LOG_WARN("Cannot acknowledge trusted device update");
+            }
+          } else if (!ok) {
+            error(op == "trust_add" ? "Could not add trusted device" : "Could not remove trusted device");
+          }
         }
         continue;
       }
@@ -804,8 +823,14 @@ void GuiApplication::TickLocalHost() {
         if (trusted_devices_ && local_host_status_.trusted_dirty) {
           std::vector<TrustedDevices::Device> current;
           for (const auto& item : status.at("trusted")) current.push_back(ReadDevice(item));
-          trusted_devices_->Replace(current);
-          local_host_status_.trusted_dirty = false;
+          try {
+            trusted_devices_->Replace(current);
+            local_host_status_.trusted_dirty = false;
+          } catch (const std::exception& failure) {
+            // Heartbeats retry dirty sections. Log once per incoming snapshot.
+            if (message.contains("trusted"))
+              LOG_ERROR("Cannot save the host trusted device list: {}", failure.what());
+          }
         }
       } else if (op == "microphone_pcm") {
         const auto id = message.at("id").get<std::string>();
@@ -848,6 +873,23 @@ void GuiApplication::TickLocalHost() {
           reconcile_host_lan_policy_ = false;
           host_ip_policy_deadline_ = 0;
           error(localization::ip_only_save_failed[localization_language_index_]);
+        }
+      } else if (op == "trust_result") {
+        if (!host_trust_update_ || !generation || host_trust_update_->generation != generation ||
+            !local_host_->Connected() || local_host_->Generation() != generation ||
+            host_trust_update_->command.at("request") != message.at("request")) continue;
+        const auto& command = host_trust_update_->command;
+        if (message.value("sync_failed", false)) {
+          FinishHostTrustUpdate(TrustUpdateResult::SyncError);
+        } else if (!message.value("ok", false)) {
+          FinishHostTrustUpdate(TrustUpdateResult::StorageError);
+        } else if (!trusted_devices_ || local_host_status_.trusted_dirty) {
+          FinishHostTrustUpdate(TrustUpdateResult::SyncError);
+        } else if (trusted_devices_->Contains(command.at("key")) != (command.at("op") == "trust_add")) {
+          FinishHostTrustUpdate(TrustUpdateResult::Unconfirmed);
+        } else {
+          FinishHostTrustUpdate(message.value("existing", false)
+              ? TrustUpdateResult::Existing : TrustUpdateResult::Saved);
         }
       } else if (op == "config_result") {
         if (!pending_local_config_.is_null() && message.at("request") == pending_local_config_.at("request")) {
