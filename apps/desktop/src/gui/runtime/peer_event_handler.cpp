@@ -132,8 +132,9 @@ int PeerEventHandler::OnSignalExchange(MiniRtcSignalExchangeStage stage, const c
   const auto signal = nlohmann::json::parse(message, message + size, nullptr, false);
   if (!signal.is_object()) return -1;
   try {
-    return handler->device_login_.Exchange(stage, signal, handler->owner_.trusted_devices_.get(),
-                                           response, capacity);
+    return handler->device_login_.Exchange(
+        stage, signal, handler->owner_.trusted_devices_.get(), response, capacity,
+        handler->viewer_target_.empty() && handler->owner_.power_endpoint_);
   } catch (const std::exception&) {
     LOG_ERROR("Device login protocol or identity unavailable");
     return -1;
@@ -220,6 +221,33 @@ void PeerEventHandler::OnSignalMessage(const char* message, size_t size,
        (type == "device_invite" && handler->viewer_target_.empty())))
     runtime->local_host_->Send({{"op", "signal"}, {"message", s}});
 #endif
+  if (type == "presence" && j.contains("probe_id") && j.contains("power_v")) {
+    // Power probes must not satisfy a normal desktop connection's presence check.
+    if (!runtime->unattended_host_ && handler->viewer_target_.empty() &&
+        runtime->power_endpoint_ && power::Hex(power::Field(j, "probe_id")))
+      runtime->power_.Receive(std::move(j));
+    return;
+  }
+  if (type == "power") {
+    if (!handler->viewer_target_.empty() || !runtime->power_endpoint_) return;
+    auto frame = power::Parse(s);
+    if (!frame.is_object()) return;
+#ifdef _WIN32
+    if (runtime->unattended_host_ && runtime->local_host_) {
+      auto& pipe = *runtime->local_host_;
+      const auto generation = pipe.Generation();
+      if (pipe.Connected()) {
+        // One owner per request. Never fall back to SYSTEM on a failed relay.
+        const auto [epoch, channel] = runtime->power_.Registration();
+        if (power::Hex(channel) && runtime->local_gui_ready_)
+          pipe.Send({{"op", "power_signal"}, {"epoch", epoch}, {"message", s}}, generation);
+        return;
+      }
+    }
+#endif
+    runtime->power_.Receive(std::move(frame));
+    return;
+  }
   if (type == "wake_device_dispatch" || type == "wake_device_result") {
     if (!handler->viewer_target_.empty() || size > 1024) return;
 #ifdef _WIN32
@@ -365,6 +393,9 @@ void PeerEventHandler::OnSignalStatus(MiniRtcSignalStatus status, const char* us
   // The managed desktop mirrors the registration owner's status over IPC.
   if (runtime->managed_host_frontend_ && handler->viewer_target_.empty()) return;
   std::string client_id(user_id, user_id_size);
+  if (handler->viewer_target_.empty() && runtime->power_endpoint_)
+    runtime->power_.Registered(status == MiniRtcSignalConnected && client_id == runtime->client_id_
+                                   ? handler->device_login_.PowerInstance() : "");
   if (handler->viewer_target_.empty() && client_id == runtime->client_id_) {
     runtime->announcements_.SetConnected(status == MiniRtcSignalConnected);
     runtime->signal_status_ = status;
