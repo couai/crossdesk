@@ -27,6 +27,8 @@ json DisplayResolutionsJson(const std::vector<DisplayResolutionInfo>& displays) 
       modes.push_back({{"width", mode.width}, {"height", mode.height}});
     auto value = DisplayResolutionPreferenceJson(display.CurrentPreference());
     value["display_id"] = display.display_id;
+    if (display.desktop_scale != 1.0f && ValidDesktopScale(display.desktop_scale))
+      value["desktop_scale"] = display.desktop_scale;
     value["modes"] = std::move(modes);
     result.push_back(std::move(value));
   }
@@ -93,6 +95,9 @@ bool ReadDisplayResolutions(const json& values,
     if (!ReadDisplayKey(value, display.display_id, display.display_key) ||
         !ReadResolution(value, display.current) ||
         !ReadDisplayPixelSize(value, display.pixel_size)) return false;
+    if (const auto scale = value.find("desktop_scale");
+        scale != value.end() && scale->is_number() && ValidDesktopScale(scale->get<double>()))
+      display.desktop_scale = scale->get<float>();
     if (std::any_of(result.begin(), result.end(), [&](const auto& existing) {
           return existing.display_id == display.display_id;
         })) return false;
@@ -126,6 +131,7 @@ void ResetHostInfo(HostInfo& info) {
   info.supports_high_frame_rate = false;
   info.supports_video_codec_status = false;
   info.supports_text_input = false;
+  info.supports_text_focus = false;
   info.supports_native_touch = false;
   info.supports_native_pen = false;
   info.uses_wayland_pointer = false;
@@ -260,12 +266,33 @@ bool RemoteAction::from_json(const std::string& json_string) {
   return true;
 }
 
+namespace {
+constexpr const char* kFocusStates[] = {"unknown", "editable", "not_editable", "secure"};
+
+bool CanRequestTextFocus(const RemoteAction& action) {
+  if (action.type == ControlType::mouse)
+    return !action.m.relative && action.m.flag == MouseFlag::left_up;
+  return action.type == ControlType::touch_frame && action.contacts.size() == 1 &&
+         action.contacts.front().phase == TouchPhase::up;
+}
+}  // namespace
+
 std::string RemoteAction::ToJson(const RemoteAction& action) {
   if (action.type == ControlType::invalid) return {};
 
   json object;
   object["type"] = action.type;
+  if (action.focus_request && CanRequestTextFocus(action))
+    object["focus_request"] = action.focus_request;
   switch (action.type) {
+    case ControlType::text_focus: {
+      const auto state = static_cast<unsigned>(action.focus_state);
+      if (!action.focus_request || action.focus_display < 0 ||
+          action.focus_display >= kMaxResolutionDisplays || state >= std::size(kFocusStates)) return {};
+      object["text_focus"] = {{"request_id", action.focus_request}, {"display_id", action.focus_display},
+                              {"state", kFocusStates[state]}};
+      break;
+    }
     case ControlType::touch_frame: {
       auto points = json::array();
       if (action.touch_display < 0 || action.contacts.size() > kMaxTouchContacts) return {};
@@ -480,6 +507,7 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
           {"supports_high_frame_rate", action.i.supports_high_frame_rate},
           {"supports_video_codec_status", action.i.supports_video_codec_status},
           {"supports_text_input", action.i.supports_text_input},
+          {"supports_text_focus", action.i.supports_text_focus},
           {"supports_native_touch", action.i.supports_native_touch},
           {"supports_native_pen", action.i.supports_native_pen},
           {"supports_display_windows", action.i.supports_display_windows},
@@ -504,6 +532,11 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
           {"supports_cursor_image", action.i.supports_cursor_image}};
       if (action.prefers_ime_keys.has_value())
         object["host_info"]["prefers_ime_keys"] = *action.prefers_ime_keys;
+      if (action.fixed_display && static_cast<size_t>(*action.fixed_display) < action.i.display_num)
+        object["host_info"]["fixed_display"] = *action.fixed_display;
+      if (action.active_display && static_cast<size_t>(*action.active_display) < action.i.display_num)
+        object["host_info"]["active_display"] = *action.active_display;
+      if (action.capture_epoch) object["host_info"]["capture_epoch"] = *action.capture_epoch;
       if (action.lock_on_disconnect.has_value()) {
         object["host_info"]["lock_on_disconnect"] = *action.lock_on_disconnect;
         if (action.other_controllers_connected) object["host_info"]["other_controllers_connected"] = true;
@@ -533,7 +566,27 @@ bool RemoteAction::FromJson(const std::string& json_string,
     output.display_resolutions.clear();
     output.preferred_display_resolutions.clear();
     output.type = static_cast<ControlType>(object.at("type").get<int>());
+    output.focus_request = 0;
+    if ((output.type == ControlType::mouse || output.type == ControlType::touch_frame) &&
+        object.contains("focus_request")) {
+      int64_t id;
+      if (!ReadInteger(object, "focus_request", 1, UINT32_MAX, id)) return false;
+      output.focus_request = static_cast<uint32_t>(id);
+    }
     switch (output.type) {
+      case ControlType::text_focus: {
+        const auto& focus = object.at("text_focus");
+        int64_t id, display;
+        if (!ReadInteger(focus, "request_id", 1, UINT32_MAX, id) ||
+            !ReadInteger(focus, "display_id", 0, kMaxResolutionDisplays - 1, display)) return false;
+        const auto state = focus.at("state").get<std::string>();
+        const auto it = std::find(std::begin(kFocusStates), std::end(kFocusStates), state);
+        if (it == std::end(kFocusStates)) return false;
+        output.focus_state = static_cast<TextFocusState>(it - std::begin(kFocusStates));
+        output.focus_display = static_cast<int>(display);
+        output.focus_request = static_cast<uint32_t>(id);
+        break;
+      }
       case ControlType::display_resolution:
       case ControlType::display_resolution_status: {
         const auto& value = object.at("display_resolution");
@@ -577,6 +630,7 @@ bool RemoteAction::FromJson(const std::string& json_string,
           }
           output.contacts.push_back(contact);
         }
+        if (output.focus_request && !CanRequestTextFocus(output)) return false;
         break;
       }
       case ControlType::mouse: {
@@ -605,6 +659,7 @@ bool RemoteAction::FromJson(const std::string& json_string,
         output.mouse_display = static_cast<int>(display);
         if (!ReadMouseDelta(mouse, "dx", output.m.dx) ||
             !ReadMouseDelta(mouse, "dy", output.m.dy)) return false;
+        if (output.focus_request && !CanRequestTextFocus(output)) return false;
         break;
       }
       case ControlType::text_input:
@@ -904,6 +959,7 @@ bool RemoteAction::FromJson(const std::string& json_string,
             privacy_support->is_boolean() && privacy_support->get<bool>();
         output.i.supports_text_input =
             host_info_object.value("supports_text_input", false);
+        output.i.supports_text_focus = host_info_object.value("supports_text_focus", false);
         output.i.supports_native_touch = host_info_object.value("supports_native_touch", false);
         output.i.supports_native_pen = host_info_object.value("supports_native_pen", false);
         output.i.uses_wayland_pointer = host_info_object.value("uses_wayland_pointer", false);
@@ -953,6 +1009,18 @@ bool RemoteAction::FromJson(const std::string& json_string,
         output.i.display_num =
             host_info_object.at("display_num").get<std::size_t>();
         if (output.i.display_num != displays.size()) return false;
+        const auto slot = [&](const char* field) -> std::optional<int> {
+          auto it = host_info_object.find(field);
+          if (it == host_info_object.end() || !it->is_number_unsigned() ||
+              it->get<uint64_t>() >= output.i.display_num) return {};
+          return it->get<int>();
+        };
+        output.fixed_display = slot("fixed_display");
+        output.active_display = slot("active_display");
+        output.capture_epoch.reset();
+        if (auto it = host_info_object.find("capture_epoch"); it != host_info_object.end() &&
+            it->is_number_unsigned() && it->get<uint64_t>() <= UINT32_MAX)
+          output.capture_epoch = it->get<uint32_t>();
         if (!AllocateHostDisplays(output.i, output.i.display_num)) {
           FreeRemoteAction(output);
           return false;

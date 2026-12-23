@@ -5,11 +5,13 @@
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
+#include <controller_diagnostics.h>
 #include <deque>
 #include <frame_image.h>
 #include <future>
 #include <memory>
 #include <stdexcept>
+#include <system_audio_format.h>
 #include <terminal_renderer.h>
 
 namespace crossdesk::cli {
@@ -225,7 +227,8 @@ private:
         frame_ ? json{{"width", frame_->width}, {"height", frame_->height}}
                : json(nullptr);
     if (session_.Connected())
-      result["state"] = frame_ && frame_->generation == session_.Generation()
+      result["state"] = frame_ && frame_->generation == session_.Generation() &&
+                                Age(frame_->queued) <= 2000
                             ? "ready"
                             : "waiting_frame";
     return result;
@@ -361,12 +364,14 @@ private:
     };
     const auto tag = [&](const char *value) { wave.insert(wave.end(), value, value + 4); };
     tag("RIFF"); number(uint32_t(capture->pcm.size()) + 36, 4); tag("WAVE");
-    tag("fmt "); number(16, 4); number(1, 2); number(1, 2);
-    number(48000, 4); number(96000, 4); number(2, 2); number(16, 2);
+    tag("fmt "); number(16, 4); number(1, 2); number(system_audio::kChannels, 2);
+    number(system_audio::kSampleRate, 4); number(system_audio::kBytesPerMs * 1000, 4);
+    number(system_audio::kBytesPerFrame, 2); number(16, 2);
     tag("data"); number(uint32_t(capture->pcm.size()), 4);
     wave.insert(wave.end(), capture->pcm.begin(), capture->pcm.end());
     Reply(capture->id, {{"mime_type", "audio/wav"}, {"data", ImageBase64(wave)},
-      {"duration_ms", capture->pcm.size() / 96}, {"sample_rate", 48000}, {"channels", 1}});
+      {"duration_ms", capture->pcm.size() / system_audio::kBytesPerMs},
+      {"sample_rate", system_audio::kSampleRate}, {"channels", system_audio::kChannels}});
   }
   void PumpAudio() {
     while (auto frame = session_.TakeAudio()) {
@@ -406,7 +411,14 @@ private:
     preview_ = json();
   }
   void Tick() {
+    const auto capture = session_.CaptureEpoch();
     session_.Tick();
+    if (capture && capture != session_.CaptureEpoch()) {
+      Stop("SESSION_CHANGED");
+      frame_.reset();
+      ++epoch_;
+      cursor_visible_ = false;
+    }
     PumpAudio();
     if (!action_ && session_.HasPressedInput() && Clock::now() >= input_lease_)
       session_.ReleaseInput();
@@ -531,9 +543,19 @@ private:
           if (!frame_ || job->epoch != epoch_ ||
               job->frame->generation != session_.Generation())
             Error(job->capture.id, "STALE_OBSERVATION");
-          else if (Age(job->frame->queued) > 2000)
-            Error(job->capture.id, "FRAME_TIMEOUT");
-          else {
+          else if (Age(job->frame->queued) > 2000) {
+            // A frame admitted close to the freshness limit can expire
+            // during PNG encoding. Wait for a newer frame in the original
+            // request budget, without crossing a display change.
+            if (Clock::now() < job->capture.deadline && captures_.size() < 16) {
+              job->capture.request["generation"] = job->frame->generation;
+              job->capture.request["after_frame_id"] = job->frame->frame_id;
+              if (job->capture.preview) captures_.push_back(std::move(job->capture));
+              else captures_.push_front(std::move(job->capture));
+            } else {
+              FrameTimeout(job->capture.id, "encoding", Age(job->frame->queued));
+            }
+          } else {
             const auto &f = *job->frame;
             json meta = {
                 {"generation", f.generation},
@@ -582,7 +604,9 @@ private:
         Error(it->id, "STALE_OBSERVATION");
         it = captures_.erase(it);
       } else if (Clock::now() > it->deadline || session_.Finished()) {
-        Error(it->id, session_.Finished() ? "NOT_READY" : "FRAME_TIMEOUT");
+        if (session_.Finished()) Error(it->id, "NOT_READY");
+        else FrameTimeout(it->id, encoding_ ? "encoder busy" : "waiting for video",
+                          frame_ ? Age(frame_->queued) : -1);
         it = captures_.erase(it);
       } else
         ++it;
@@ -605,6 +629,12 @@ private:
         }
       }
     }
+  }
+  void FrameTimeout(const json &id, const char *stage, int64_t age) {
+    WriteControllerDiagnostic(std::string("Frame timeout: ") + stage +
+        ", generation=" + std::to_string(session_.Generation()) +
+        ", frame_age_ms=" + std::to_string(age));
+    Error(id, "FRAME_TIMEOUT");
   }
   void Encode(Capture capture) {
     ImageRegion region;
@@ -1067,7 +1097,8 @@ private:
         const bool restore = session_.AudioEnabled();
         session_.SetAudio(true);
         audio_capture_ = std::make_unique<AudioCapture>(AudioCapture{
-            id, size_t(duration) * 96, restore, Clock::now() + Ms(duration + 3000), {}});
+            id, size_t(duration) * system_audio::kBytesPerMs, restore,
+            Clock::now() + Ms(duration + 3000), {}});
         return false;
       } else if (method == "control") {
         Fields(j, {"id", "method", "enabled"});
@@ -1171,8 +1202,7 @@ private:
         Fields(j, {"id", "method", "index", "preserve_input"});
         if (human_control_) throw std::invalid_argument("HUMAN_CONTROL_ACTIVE");
         const int index = Number(j, "index", 0, 63, -1);
-        if (!session_.Connected() || index < 0 ||
-            size_t(index) >= session_.Status()["displays"].size())
+        if (!session_.CanSelectDisplay(index))
           throw std::invalid_argument("DISPLAY_UNAVAILABLE");
         Stop("SESSION_CHANGED");
         if (!session_.SelectDisplay(index, Flag(j, "preserve_input")))

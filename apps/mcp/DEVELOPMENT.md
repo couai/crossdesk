@@ -297,7 +297,7 @@ Apps 依赖宿主遵守 app-only 工具可见性和 `_meta` 的模型不可见�
 | `crossdesk_desktop_action` | 激活窗口、按下/聚焦元素、设置值、启动应用或打开 HTTP(S) 地址 |
 | `crossdesk_wait_ui` | 按文本和角色等待窗口或可访问性元素出现、消失 |
 | `crossdesk_audio` | 开关远端桌面音频接收，默认关闭 |
-| `crossdesk_audio_capture` | 采集 100–10000 毫秒远端音频，返回单声道 48 kHz WAV 音频内容块 |
+| `crossdesk_audio_capture` | 采集 100–10000 毫秒远端音频，返回双声道 48 kHz WAV 音频内容块 |
 | `crossdesk_clipboard_get` | 读取远端文本剪贴板，需要已授权控制会话 |
 | `crossdesk_clipboard_set` | 写入或清空远端文本剪贴板 |
 | `crossdesk_files_list` | 分页浏览远端目录或文件系统根目录 |
@@ -437,7 +437,7 @@ Agent 在人工接管期间仍可观察画面，键鼠、显示设置和其他�
 
 `crossdesk_audio` 开关远端桌面音频接收，默认关闭。面板的“播放声音”按钮同时启用接收和本地播放，音量在本面板调节。播放使用已授权的视频 WebSocket 通道，PCM 队列与浏览器播放时延均设有上限，拥塞时丢弃过时音频。浏览器首次播放需要用户点击按钮。
 
-`crossdesk_audio_capture` 采集接下来 100 至 10000 毫秒的音频，通过 MCP 音频内容块返回单声道 48 kHz WAV。采集期间临时开启接收，结束或取消后恢复之前的设置，未收到足够音频时返回 `AUDIO_UNAVAILABLE`。系统需允许被控端捕获桌面声音。自动恢复连接会恢复用户选择的音频接收设置。
+`crossdesk_audio_capture` 采集接下来 100 至 10000 毫秒的音频，通过 MCP 音频内容块返回双声道 48 kHz WAV。采集期间临时开启接收，结束或取消后恢复之前的设置，未收到足够音频时返回 `AUDIO_UNAVAILABLE`。系统需允许被控端捕获桌面声音。自动恢复连接会恢复用户选择的音频接收设置。
 
 ### 窗口、应用与可访问性元素
 
@@ -459,6 +459,10 @@ macOS 使用 AX，需要系统辅助功能权限。Windows 使用 UI Automation�
 | `minirtc` | MiniRTC 解码 → 紧凑 NV12 原始帧 → 浏览器 VideoFrame / canvas；浏览器不再解码 H.264 |
 
 `video.decoder` 默认 `auto`：优先使用可用硬件解码器，不支持时使用软件。`software` 禁用本程序的硬件选择与硬件回退。浏览器路径使用 WebCodecs 的 `prefer-hardware` / `prefer-software`；这些值是浏览器 API 的偏好，浏览器可以忽略，不能据此宣称已确认物理硬件或软件后端。原生路径由 MiniRTC 的解码器工厂选择，本机 macOS 使用 VideoToolbox 或 OpenH264；其他平台使用 MiniRTC 已支持的后端。状态中的 `native_video_decoder` 返回 MiniRTC 报告的后端名称（统计可用前为空），不代表浏览器后端。
+
+浏览器面板订阅视频后，若 10 秒内没有绘制首帧，会保留远端会话，分别等待至少 1 秒和 2 秒后重新订阅，最多重试两次。`browser` 路径下的 `auto` 在重试时先请求 `prefer-software`，浏览器不支持该配置或解码报错时再尝试 `prefer-hardware`。手动重新加载画面或切换会话、显示器代际后，重新按原配置启动。显式选择的 `software` 和 `minirtc` 路径的解码设置保持不变。
+
+在浏览器控制台启用调试级别日志，筛选 `CrossDesk first frame` 可查看每次订阅首次绘制或超时的记录。`attempt` 从 1 开始，`preference` 表示浏览器解码偏好。`keyframeMs`、`decoderOutputMs`、`drawMs` 分别记录从开始连接视频 WebSocket 到收到可用关键帧、WebCodecs 首次输出、画布首次绘制的毫秒数。未到达或不适用的阶段显示 `null`，例如 NV12 路径只记录绘制耗时。
 
 在 `~/.config/crossdesk/mcp/devices.json` 的根对象中加入：
 

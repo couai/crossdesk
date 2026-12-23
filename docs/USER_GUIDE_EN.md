@@ -189,7 +189,7 @@ Clipboard transfers copy files without deleting their sources. Cancel the whole 
 
 Linux receivers support both FUSE 2 and FUSE 3, using the installed runtime and mount helper for on-demand file reads. CrossDesk first tries FUSE 3 (`libfuse3.so.3` or `libfuse3.so.4`), then FUSE 2 (`libfuse.so.2`) if unavailable. The current user still needs access to `/dev/fuse` and permission to mount FUSE filesystems.
 
-The Debian package declares the alternative dependency `fuse3 (>= 3.2) | fuse (>= 2.9)`. APT installation and in-app upgrades accept either installed version without forcing a replacement; if neither is installed, the package manager installs FUSE 3 and its runtime. In-app upgrades retain the protection against automatic package removal. Unlike APT, `dpkg -i` does not download missing dependencies; use `sudo apt install ./package.deb` instead.
+The Debian package recommends `fuse3 (>= 3.2) | fuse (>= 2.9)`. Running `sudo apt install ./package.deb` installs available recommendations by default. If you use `dpkg -i` or disable recommendations, make sure the receiver has either version installed before pasting files. In-app upgrades still prevent automatic package removal.
 
 If a manually deployed environment lacks FUSE, or container/system permissions prevent mounting, the receiver suggests checking the FUSE installation and mount permissions. The file transfer window, remote control, text clipboard, and copying files to other devices remain available.
 
@@ -306,7 +306,15 @@ For Windows, macOS, and Linux X11 hosts, **Video settings → Resolution** also 
   <img src="images/desktop-stream-video-settings-en.png" width="800" alt="Current session video menu with resolution, quality, capture frame rate, and video preference; the background is a public page used for demonstration" />
 </p>
 
-Desktop and native mobile controllers remember confirmed resolutions per remote device and display. On reconnection, a saved mode is requested again if still supported. The host still restores the original mode when the last controller disconnects.
+Desktop controllers default to **Video settings → Resolution → Match local primary display**. When you upgrade to a version that enables matching by default, all remote displays start in automatic mode. Fixed resolutions saved before that upgrade no longer apply.
+
+Automatic matching fits about as much content on the remote desktop as on your primary display. CrossDesk updates the match when you switch the primary display or change its resolution or scaling. Moving the session window to another screen leaves the remote resolution unchanged.
+
+CrossDesk uses the scaled desktop size on macOS and accounts for each monitor’s display scaling on Windows. For example, a local desktop of 1536 × 960 matches a remote Windows resolution of 1920 × 1200 at 125% scaling if that mode is available. CrossDesk leaves system scaling settings unchanged and assumes 100% scaling when an older Windows host provides no scale information.
+
+When an exact match is unavailable, CrossDesk considers both the difference in screen dimensions and how much space black bars would take up after scaling the image to fit. It keeps the current mode when the alternatives offer little improvement. The menu shows the active remote resolution.
+
+Desktop and native mobile controllers remember each fixed resolution you select and successfully apply per remote device and display. On reconnection, CrossDesk requests that mode again if the display still supports it. On desktop, select **Match local primary display** again to clear the fixed resolution for that display.
 
 #### Desktop streaming bitrates
 
@@ -345,7 +353,7 @@ Open **☰ → Settings** in the top-right corner, choose **General / DeskHub**,
 
 | Setting | Purpose |
 | --- | --- |
-| Language | Follow the system by default, or select Simplified / Traditional Chinese, English, Russian, Japanese, Korean, German, French, Spanish, Brazilian Portuguese, Turkish, Hebrew, or Vietnamese. See [localization](../localization/README.md) (Chinese) |
+| Language | Follow the system by default, or select Simplified / Traditional Chinese, English, Russian, Japanese, Korean, German, French, Spanish, Brazilian Portuguese, Turkish, Hebrew, Vietnamese, or Arabic. See [localization](../localization/README.md) (Chinese) |
 | Video Encode Format | Choose H.264, H.265, or AV1. The default, H.265, falls back to H.264 when either peer lacks support. Select H.264 to use it exclusively. Upgrading maps the combined H.264/H.265 setting to H.265 and preserves AV1. Windows and CUDA-enabled Linux x86-64 builds support hardware AV1 encoding and decoding on compatible GPUs. Macs encode AV1 with SVT-AV1 and can decode it in hardware on supported models. Desktop software fallbacks are SVT-AV1 for encoding and dav1d for decoding. |
 | Low-load encoding | On by default. New desktop connections prefer the encoder’s low-load settings when available. |
 | Pause video when minimized | On by default. Minimizing a regular control window reduces local video decoding work. Remote audio stays on when the window loses focus or is minimized. Use the speaker button in the session toolbar to mute it. |
@@ -362,7 +370,7 @@ Open **☰ → Settings** in the top-right corner, choose **General / DeskHub**,
 | Network proxy | In Network settings, select **Use fixed system proxy** or **Manual setup**. For manual setup, enter an HTTP or SOCKS5 endpoint and any required credentials separately. **Test proxy** checks the current settings against the ID signaling service. **Save** applies them to incoming and outgoing ID sessions on this computer. Saving **No proxy** clears saved manual proxy settings. |
 | Signaling server | Choose Manage to add servers. Select one and save. |
 | Keep computer awake | Under **General → Startup & background**, choose **Disabled** (default), **Only when plugged in**, or **Always**. While enabled, CrossDesk requests that the system stay awake when idle even without a remote connection. The display can still turn off. Quitting CrossDesk releases the request. This setting cannot wake a computer that is already asleep. |
-| Auto Start | Linux DEB installations support the [X11 sign-in screen](#linux-x11-login). Reconnect with the same ID after sign-in. Installed Windows Release builds use the same ID and password before and after sign-in, with the GUI attaching to the background service after login. Unavailable in portable and Debug Windows builds. With Auto Start enabled, CrossDesk starts in the system tray at desktop login. Open the main window from the tray. |
+| Auto Start | Linux DEB installations can keep the [X11 sign-in screen](#linux-x11-login) connection open when the bound user signs in to an X11 desktop. Installed Windows Release builds use the same ID and password before and after sign-in, with the GUI attaching to the background service after login. Unavailable in portable and Debug Windows builds. With Auto Start enabled, CrossDesk starts in the system tray at desktop login. Open the main window from the tray. |
 | Enable Daemon | On Windows / macOS / Linux desktops, saving immediately enables or disables restart after an abnormal exit. Normal exit or logoff does not relaunch the app; headless console mode does not use the built-in daemon |
 | File Save Path | Choose where received files are saved |
 
@@ -495,6 +503,16 @@ On Android, iOS, iPadOS, and HarmonyOS phones and tablets, open **File transfers
 - Choose **Remote files** to browse the computer’s home folder or drives. Open a folder, select up to 256 files, and tap **Download**. Save each completed file from the transfer list. On Android, save before disconnecting. On iOS and iPadOS, you can also share files from `Documents/Received`.
 - View-only mode prevents browsing and starting transfers. If remote browsing is unavailable, open **Controlled** in the computer’s CrossDesk window, select your phone or tablet, and choose **Send file**.
 
+**Show the keyboard when you tap a text field**
+
+Under **Session settings → Keyboard**, turn on **Show keyboard when tapping a text field** for all sessions or for one computer. This option is off by default.
+
+Tap an editable field on the remote computer to open the system keyboard on your phone or tablet. Use the button above the keyboard to switch to the virtual keyboard. Your current keyboard stays open when you tap another field or a blank area. If you dismiss it, it stays closed until you tap a field again.
+
+Windows, macOS and Linux hosts first check the app’s accessibility information. If a custom editor cannot be identified, the host checks the existing video frames for a blinking vertical caret near your tap. This can take up to two seconds. The host sends only the detection result.
+
+The keyboard stays closed for recognized password fields and read-only areas, in view-only sessions or game mode, and when an external keyboard is attached. If the caret is steady or far from your tap, or the host is running an older version, open the keyboard from the floating menu.
+
 **Customize an external keyboard**
 
 On Android, iOS, iPadOS, and HarmonyOS, open **Key mapping** in the floating menu. Choose a layout or change individual modifiers, then tap **Save**. Mobile devices use the original keys by default. Changes apply only to external keyboards. The on-screen keyboard, shortcut bar and touch game controls keep their own settings.
@@ -575,7 +593,7 @@ Both Linux DEB packages support this feature. On the host, enable **Settings →
 
 1. Check that CrossDesk has a device ID. Note the ID and connection password.
 2. After reboot or logout, connect with those credentials and sign in to Linux on the remote screen.
-3. Signing in or switching sessions ends the connection. Wait for CrossDesk to start on the desktop, then reconnect with the same ID.
+3. Sign in to the bound account's X11 desktop. The picture pauses briefly. Video, keyboard and mouse control resume on the same connection when CrossDesk starts on the desktop. Input during the transition is discarded.
 
 Upgrades automatically bind the one local user who has Auto Start enabled for the installed app. Accounts with Auto Start off remain unchanged. If several users have it enabled, turn it off and save, then turn it back on and authorize the desired account. Another user cannot replace a binding. To switch accounts, disable Auto Start in the original account first.
 
@@ -583,7 +601,12 @@ Upgrades automatically bind the one local user who has Auto Start enabled for th
 
 - The local `seat0` must have an X11 greeter with XTEST, valid X11 authorization for its own account and systemd-logind. The installer recognizes LightDM, GDM and SDDM. Choosing an X11 user desktop does not change the greeter's display protocol.
 - The host uses the current server, device ID, connection password and trusted-device restrictions. Sign-in supports ID connections, video, keyboard and mouse. Files, clipboard, audio, privacy screen and IP-only mode are unavailable. An unconfirmed password change, an authenticated proxy or a profile unavailable at boot (for example an encrypted home directory) prevents access.
-- The service runs as the display manager account. It obtains the current connection settings over a restricted local socket only while the greeter is active. Each time the host signs in to the server, the enrolled desktop account signs the login challenge with the original device key. The service receives the signature and never receives the private key. Its temporary profile in `/run` is removed when the service stops. CrossDesk does not save the Linux sign-in password for this feature.
+- The service waits up to 30 seconds after the greeter closes. Signing in to a different account or Wayland, a timeout, signing out or another session switch ends the connection. Wait for CrossDesk to come online before connecting again.
+- Connections carried over from sign-in support video, keyboard and mouse control. The desktop user can disconnect one or all controllers from the controller list. While the service owns the ID, this computer can receive ID connections but cannot start outgoing ID connections. IP direct connections remain available if enabled. When all ID connections to the service end, the desktop app comes online with the same ID and full desktop features.
+- The sign-in screen has no lock option. After sign-in, **Lock screen on disconnect** requests a desktop lock when the last controller leaves. If the setting is off, a sole controller can select **Lock remote device** before disconnecting. A failed lock request leaves the connection open.
+- When the desktop takes over, CrossDesk refreshes the display list and uses the XRandR output name to keep the selected screen when possible. You can select monitors that were connected at sign-in but enabled only after sign-in. If the selected screen disconnects, CrossDesk switches to the first available screen. Video and input pause if all screens become unavailable and resume when a screen returns. Monitors plugged in during the connection may require a reconnect.
+- At the login screen and during the handoff, all ID controllers share one screen. You can switch screens again when only one ID controller remains.
+- The background service runs as the bound user and keeps the device identity and connection. The greeter and desktop each handle capture and input for their own session. The display manager account never receives the device key or connection password. The temporary profile in `/run` is removed when the service exits. CrossDesk does not save the Linux sign-in password.
 
 **Troubleshooting**
 
@@ -592,7 +615,7 @@ If the host stays offline, check over SSH while the sign-in screen is visible. R
 ```bash
 loginctl show-session "$(loginctl show-seat seat0 -p ActiveSession --value)" \
   -p Name -p Class -p Type -p Active -p Remote -p Display
-sudo journalctl -u crossdesk-x11-login@lightdm.service -b
+sudo journalctl -u crossdesk-x11-login@lightdm.service -u 'crossdesk-x11-profile@*.service' -b
 ```
 
 Expect `Class=greeter`, `Type=x11`, `Active=yes`, `Remote=no` and a local `Display` such as `:0`. Missing display numbers, inaccessible dynamic authorization paths, Wayland greeters and pre-boot disk decryption are unsupported.

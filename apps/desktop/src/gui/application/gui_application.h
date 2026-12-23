@@ -51,6 +51,13 @@ public:
 #endif
 
 private:
+#if defined(__linux__) && !defined(__OHOS__)
+  int RunX11Host(const X11Greeter& session);
+  std::string X11LoginBinding();
+  void SyncX11Desktop(bool stopping = false);
+  std::vector<std::string> x11_controllers_;
+  std::chrono::steady_clock::time_point x11_binding_check_{};
+#endif
   struct SlintUi;
   struct StreamView;
   StreamView* FindStreamView(const std::string& id);
@@ -197,12 +204,14 @@ private:
   void SyncConnectionDialog();
   void SyncPlatformDialogs();
   void SyncStreamWindows();
+  void ResetRemoteCapture(RemoteSession& session);
   void BindStreamSession(StreamView& view);
   void BeginStreamRecovery(StreamView& view, bool timed_out);
   void SyncStreamRecovery(StreamView& view);
   void InitializeStreamWindow(StreamView& view);
   void SetStreamFullscreen(StreamView& view, bool fullscreen);
   void SyncStreamWindow(StreamView& view);
+  void SyncStreamResolution(StreamView& view);
   void SyncStreamDisplayTabs(StreamView& view, bool connected);
   void SyncDisplayWindows(StreamView& view);
   void BindDisplayWindowInput(StreamView& view, int slot);

@@ -13,8 +13,11 @@
 #include <condition_variable>
 #include <deque>
 #include <future>
+#include <map>
 #include <memory>
+#include <optional>
 #include <string>
+#include <thread>
 
 #if defined(_WIN32) || (defined(__linux__) && !defined(__OHOS__))
 namespace crossdesk::unlock { struct HostExchange; }
@@ -63,6 +66,8 @@ namespace crossdesk {
 class DeviceRegistration;
 #elif defined(__linux__) && !defined(__OHOS__)
 class X11Greeter;
+class X11SessionHost;
+class X11DesktopAgent;
 #endif
 
 // Shared GUI runtime. It owns subsystem controllers and cross-cutting session
@@ -385,6 +390,16 @@ class GuiRuntime : protected gui_detail::GuiState {
   bool unattended_host_ = false;
 #if defined(__linux__) && !defined(__OHOS__)
   const X11Greeter* greeter_ = nullptr;
+  X11SessionHost* x11_host_ = nullptr;
+  std::shared_ptr<X11DesktopAgent> x11_desktop_;
+  // Guarded by host_information_mutex_. Retry only the current connection.
+  struct X11HostInfoRetry {
+    uint64_t connection = 0;
+    std::chrono::milliseconds delay{250};
+    std::chrono::steady_clock::time_point due{};
+  };
+  std::map<std::string, X11HostInfoRetry> x11_host_info_retries_;
+  void RetryX11HostInformation();
 #endif
 #if CROSSDESK_HAS_DEVICE_CLI
   bool UpdateMaintenanceActive() const;
@@ -436,8 +451,9 @@ class GuiRuntime : protected gui_detail::GuiState {
       const std::vector<DisplayResolutionPreference>& preferences = {},
       const std::vector<DisplayResolutionInfo>* resolutions = nullptr);
   void RefreshHostCapabilities();
-  void AnnounceHostCapabilities(const std::string& id);
-  void SendHostInformation(const std::string& id, nlohmann::json information);
+  void AnnounceHostCapabilities(const std::string& id, uint64_t retry_connection = 0);
+  void SendHostInformation(const std::string& id, nlohmann::json information,
+                           uint64_t retry_connection = 0);
   std::mutex host_information_mutex_;
 #ifdef __APPLE__
   void SyncMacKeyboardInput(const std::vector<std::string>& controllers);
@@ -560,6 +576,33 @@ class GuiRuntime : protected gui_detail::GuiState {
   uint32_t last_privacy_revision_ = 0;
   uint64_t last_privacy_status_tick_ = 0;
   ClipboardController clipboard_;
+#ifndef __OHOS__
+  // A desktop has one input focus. A newer click from any peer invalidates
+  // an outstanding query, but only its originator can receive the reply.
+  struct FocusQuery {
+    std::string id;
+    uint64_t epoch;
+    uint32_t request;
+    int display;
+    float x, y;
+    std::chrono::steady_clock::time_point started;
+  };
+  // The capture callback may run until devices_ is destroyed.
+  std::atomic<int> caret_display_{-1};
+  std::mutex focus_mutex_;
+  std::condition_variable focus_changed_;
+  std::optional<FocusQuery> pending_focus_;
+  std::thread focus_worker_;
+  bool focus_stopping_ = false;
+  uint64_t focus_revision_ = 0;
+  struct CaretWatch;
+  CaretWatch* caret_watch_ = nullptr;  // Borrowed under focus_mutex_.
+  void OfferCaretFrame(const std::string& id, int slot, const MiniRtcVideoFrame& frame);
+  bool CanQueryTextFocus() const;
+  void QueueTextFocus(const std::string& id, const RemoteAction& action);
+  void RunTextFocus();
+  void StopTextFocus();
+#endif
   SessionDeviceManager devices_;
   FileTransferManager transfers_;
   SettingsManager settings_;

@@ -298,6 +298,7 @@ void PeerEventHandler::OnReceiveDataBuffer(
       case ControlType::keyboard_state:
       case ControlType::text_input:
       case ControlType::display_id:
+      case ControlType::disconnect_lock_request:
         break;
       default:
         return;
@@ -347,6 +348,13 @@ void PeerEventHandler::OnReceiveDataBuffer(
     return;
   }
 
+  const auto save_resolution = [&](gui_detail::RemoteSession& session,
+                                   const DisplayResolutionPreference& preference) {
+    const bool saved = runtime->remote_display_settings_.RememberResolution(
+        session.device_preference_key_, preference);
+    session.display_resolution_.ConfirmFixed(preference, saved);
+    if (!saved) LOG_WARN("Could not save remote display resolution");
+  };
   if (remote_action.type == ControlType::display_resolution_status) {
     if (auto props = runtime->FindRemoteSession(remote_id);
         props && source_id == props->control_data_label_ && !props->closing_ &&
@@ -354,20 +362,19 @@ void PeerEventHandler::OnReceiveDataBuffer(
       std::lock_guard lock(props->display_resolution_mutex_);
       auto& state = props->display_resolution_;
       const auto& change = remote_action.resolution_change;
-      if (!state.Matches(change)) {
+      const auto* display = state.RequestedDisplay(change);
+      if (!display) {
         LOG_WARN("Display resolution: ignoring stale reply request={} slot={}",
                  change.request_id, change.display_id);
         return;
       }
-      const auto confirmed = state.Complete(change, std::move(remote_action.display_resolutions));
-      const auto* actual = FindResolutionDisplay(state.displays, change);
+      const auto confirmed = state.Complete(change, remote_action.display_resolutions, SDL_GetTicks());
+      const auto* actual = FindResolutionDisplay(remote_action.display_resolutions, change);
       LOG_INFO("Display resolution: reply request={} slot={} requested={}x{} accepted={} "
                "present={} current={}x{} pending={}", change.request_id, change.display_id,
                change.resolution.width, change.resolution.height, change.accepted, actual != nullptr,
-               actual ? actual->current.width : 0, actual ? actual->current.height : 0, state.pending);
-      if (confirmed && !runtime->remote_display_settings_.RememberResolution(
-                           props->device_preference_key_, *confirmed))
-        LOG_WARN("Could not save remote display resolution");
+               actual ? actual->current.width : 0, actual ? actual->current.height : 0, display->pending);
+      if (confirmed) save_resolution(*props, *confirmed);
     }
     return;
   }
@@ -487,6 +494,9 @@ void PeerEventHandler::OnReceiveDataBuffer(
     return;
   }
   if (RemoteInputDispatcher::Accepts(remote_action)) {
+#if defined(__linux__) && !defined(__OHOS__)
+    if (runtime->greeter_ && !runtime->greeter_->Active()) return;
+#endif
     if (!runtime->IsAuthorizedController(remote_id)) return;
     if (remote_action.type == ControlType::touch_frame && source_id != runtime->mouse_label_) return;
     if (remote_action.type == ControlType::text_input &&
@@ -615,11 +625,11 @@ void PeerEventHandler::OnReceiveDataBuffer(
         }
         std::lock_guard lock(props->display_resolution_mutex_);
         auto& state = props->display_resolution_;
-        if (const auto confirmed = state.UpdateDisplays(std::move(remote_action.display_resolutions))) {
-          LOG_INFO("Display resolution: request={} confirmed by host information",
-                   state.requested.request_id);
-          if (!runtime->remote_display_settings_.RememberResolution(props->device_preference_key_, *confirmed))
-            LOG_WARN("Could not save remote display resolution");
+        for (const auto& confirmed : state.UpdateDisplays(
+                 std::move(remote_action.display_resolutions), SDL_GetTicks())) {
+          LOG_INFO("Display resolution: confirmed by host information, current={}x{}",
+                   confirmed.resolution.width, confirmed.resolution.height);
+          save_resolution(*props, confirmed);
         }
       }
       if (props && source_id == props->control_data_label_) {
@@ -627,6 +637,15 @@ void PeerEventHandler::OnReceiveDataBuffer(
         props->remote_host_info_received_ = true;
         props->lock_on_disconnect_ = remote_action.lock_on_disconnect;
         props->other_controllers_connected_ = remote_action.other_controllers_connected;
+        props->fixed_display_ = remote_action.fixed_display;
+        if (const auto epoch = remote_action.capture_epoch) {
+          // Ignore repeated policy announcements. A fast login can go
+          // straight from greeter to desktop without the waiting message.
+          if (epoch != props->capture_epoch_ && (props->capture_epoch_ || *epoch == 0))
+            props->capture_state_ = GuiRuntime::RemoteSession::CaptureState::ResetPending;
+          props->capture_epoch_ = epoch;
+          props->capture_display_ = remote_action.active_display.value_or(-1);
+        }
         props->wayland_share_ended_ = remote_action.i.wayland_share_ended;
         props->display_windows_supported_ = remote_action.i.supports_display_windows;
         props->display_input_supported_ = remote_action.i.supports_display_input;
