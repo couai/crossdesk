@@ -48,6 +48,7 @@ namespace crossdesk::unlock { struct HostExchange; }
 #include "runtime/power_manager.h"
 #ifdef __APPLE__
 #include "platform/macos/gui/runtime/mac_microphone_defaults.h"
+#include "platform/macos/privacy/privacy_display_off.h"
 #include "platform/macos/gui/runtime/mac_permission_migration.h"
 #endif
 #ifdef _WIN32
@@ -56,6 +57,8 @@ namespace crossdesk::unlock { struct HostExchange; }
 #include "platform/windows/gui/runtime/session_microphone_defaults.h"
 #include "platform/windows/gui/runtime/vb_cable_setup.h"
 #include "platform/windows/input/locked_mouse_motion.h"
+#include "platform/windows/privacy/maximized_window_recovery.h"
+#include "platform/windows/privacy/privacy_display_off.h"
 #include "runtime/host_ip_policy.h"
 #include "runtime/local_host_status.h"
 #endif
@@ -540,13 +543,64 @@ class GuiRuntime : protected gui_detail::GuiState {
     DisplayResolutionChange change;
     uint64_t epoch;
     uint64_t next_check = 0;
+#ifdef __APPLE__
+    bool mac_started = false;
+    bool mac_replaced = false;
+    DisplayResolution previous_mode;
+#endif
 #ifdef _WIN32
     uint64_t verify_until = 0;
     DisplayResolutionRestoration::Restore rollback;
+    bool virtual_started = false;
 #endif
   };
 #ifdef _WIN32
   bool VerifyWindowsDisplayResolution(PendingDisplayResolution& command, RemoteAction& reply);
+  bool PrepareVirtualFollow(PendingDisplayResolution& command);
+  bool StartVirtualFollow(const PendingDisplayResolution& command, const DisplayResolutionInfo& source);
+  void PollVirtualFollow();
+  void StopVirtualFollow();
+  // The application thread owns the guard. Native queries on transport
+  // threads also read the slot snapshot under windows_display_mode_mutex.
+  struct VirtualFollow {
+    enum class Phase { inactive, starting, live, replacing, restoring };
+    std::atomic<Phase> phase{Phase::inactive};
+    bool Transitioning() const {
+      const auto current = phase.load();
+      return current == Phase::starting || current == Phase::replacing || current == Phase::restoring;
+    }
+    WindowsPrivacyDisplayOff guard;
+    std::optional<DisplayResolutionInfo> source;
+    std::optional<PendingDisplayResolution> replacement;
+    std::string owner;
+    DisplayResolution target;
+    uint64_t previous_frame = 0;
+    uint64_t deadline = 0;
+  } virtual_follow_;
+#endif
+#if defined(_WIN32) || defined(__APPLE__)
+  bool CanFollowDisplay(const std::string& owner, int slot);
+#endif
+#ifdef __APPLE__
+  struct MacFollow {
+    MacDisplayLease guard;
+    // Source is also read by host-info queries under native_display_resolution_mutex.
+    std::optional<DisplayResolutionInfo> source;
+    std::string owner;
+    std::weak_ptr<PeerEventHandler> peer;
+    DisplayResolutionChange change;
+    DisplayResolutionRestoration::Restore rollback;
+    std::atomic<bool> pending{false};
+    bool restoring = false;
+    bool cleanup_pending = false;
+    bool confirmed = false;
+    uint64_t revision = 0;
+    uint64_t deadline = 0;
+    uint64_t next_health = 0;
+  } mac_follow_;
+  void StopMacFollow(bool shutdown = false);
+  bool PollMacFollow();
+  bool PrepareMacFollow(PendingDisplayResolution& command, bool& accepted);
 #endif
   static constexpr size_t kMaxDisplayResolutionCommands = 32;
   std::mutex display_resolution_commands_mutex_;
@@ -554,6 +608,10 @@ class GuiRuntime : protected gui_detail::GuiState {
   struct InitialDisplayResolutions {
     std::weak_ptr<PeerEventHandler> source;
     DisplayResolutionStartup state;
+#ifdef _WIN32
+    // These outputs can arrive only after capture or privacy has started.
+    std::vector<DisplayResolutionPreference> deferred_vdd;
+#endif
     uint64_t generation = 0;
   };
   std::map<std::string, InitialDisplayResolutions> initial_display_resolutions_;
@@ -562,6 +620,8 @@ class GuiRuntime : protected gui_detail::GuiState {
   uint64_t next_display_resolution_poll_ = 0;
 #ifdef _WIN32
   std::atomic<bool> display_geometry_changed_{false};
+  bool resolution_used_privacy_display_ = false;
+  std::map<std::string, MaximizedWindowRecovery> pending_window_recovery_;
 #endif
 #if defined(__linux__) && !defined(__OHOS__)
   uint64_t last_randr_generation_ = 0;

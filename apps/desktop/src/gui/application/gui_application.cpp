@@ -1069,20 +1069,67 @@ bool PlaceStreamControlPointer(const slint::Window& window, float x, float y,
 #endif
 }
 
+bool UsesLogicalViewport(const DisplayResolutionInfo& info) {
+#if defined(__APPLE__) || defined(_WIN32)
+  return info.viewport_follow != ViewportFollow::none;
+#else
+  return false;
+#endif
+}
+
 struct ControllerDesktop {
   DisplayResolution mode;
   float scale = 1.0f;
+  std::vector<DisplayResolution> viewport_modes;
+  int viewport_scale = 0;
 };
 
-ControllerDesktop ControllerPrimaryDesktop() {
+ControllerDesktop ControllerDisplayTarget([[maybe_unused]] const ui::StreamWindow& stream,
+                                          [[maybe_unused]] bool supports_vdd,
+                                          [[maybe_unused]] bool logical_window) {
+  ControllerDesktop desktop;
+#if defined(__APPLE__) || defined(_WIN32)
+  if (logical_window || supports_vdd) {
+    const auto& native = stream.window();
+    const float scale = native.scale_factor();
+    if (!ValidDesktopScale(scale) || stream.get_fullscreen_transitioning()) return {};
+#ifdef __APPLE__
+    if (!MacStreamViewportModes(native.appkit_view(), stream.get_windowed_titlebar_height(),
+                                logical_window, desktop.viewport_modes)) return {};
+#else
+    const auto hwnd = native.win32_hwnd();
+    if (!hwnd || IsIconic(hwnd)) return {};
+    MONITORINFO monitor{sizeof(MONITORINFO)};
+    if (GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor)) {
+      const auto add = [&](RECT area, float title) {
+        DisplayResolution mode{int(std::lround((area.right - area.left) / scale)) & ~1,
+                               int(std::lround((area.bottom - area.top) / scale - title)) & ~1};
+        if (ValidVirtualFollowResolution(mode)) desktop.viewport_modes.push_back(mode);
+      };
+      add(monitor.rcMonitor, 0);
+      add(monitor.rcWork, stream.get_windowed_titlebar_height());
+    }
+#endif
+    // Slint supplies logical lengths. Only Windows VDD expects backing pixels.
+    desktop.scale = logical_window ? 1.0f : scale;
+    desktop.viewport_scale = logical_window ? (scale >= 1.5f ? 2 : 1) : 0;
+    const auto size = [&](float points) {
+      return int(std::lround(points * desktop.scale)) & ~1;
+    };
+    desktop.mode = {size(stream.get_video_area_width()), size(stream.get_video_area_height())};
+    if (!ValidVirtualFollowResolution(desktop.mode)) return {};
+    return desktop;
+  }
+#endif
 #if defined(__APPLE__)
-  return {MacPrimaryDesktopResolution()};
+  desktop.mode = MacPrimaryDesktopResolution(desktop.scale);
+  return desktop;
 #else
   const auto display = SDL_GetPrimaryDisplay();
   if (!display) return {};
   const auto* mode = SDL_GetCurrentDisplayMode(display);
   if (!mode) return {};
-  ControllerDesktop desktop{{mode->w, mode->h}};
+  desktop.mode = {mode->w, mode->h};
 #ifdef _WIN32
   const float scale = SDL_GetDisplayContentScale(display);
   if (ValidDesktopScale(scale)) desktop.scale = scale;
@@ -1319,6 +1366,8 @@ struct GuiApplication::StreamView {
   int resolution_language = -1;
   bool resolution_follow = false;
   uint64_t next_controller_resolution_poll = 0;
+  DisplayResolution last_viewport;
+  int last_viewport_scale = 0;
   struct DisplayWindow {
     explicit DisplayWindow(std::shared_ptr<gui_detail::DisplayWindowFrame> frame)
         : frame(std::move(frame)), presenter(this->frame->renderer, this->frame->stream) {
@@ -1898,21 +1947,10 @@ int GuiApplication::Run(bool login_launch) {
       // the retry budget and hide a persistent failure.
       platform::WindowsRuntimeDaemon::Instance().Shutdown(false);
       if (!login_launch) {
-        std::wstring text =
-            L"CrossDesk could not attach to the shared machine identity.\n\n";
-        if (!identity_error.empty()) {
-          const int needed = MultiByteToWideChar(
-              CP_UTF8, 0, identity_error.data(),
-              static_cast<int>(identity_error.size()), nullptr, 0);
-          if (needed > 0) {
-            std::wstring wide_error(static_cast<size_t>(needed), L'\0');
-            MultiByteToWideChar(CP_UTF8, 0, identity_error.data(),
-                                static_cast<int>(identity_error.size()),
-                                wide_error.data(), needed);
-            text += L"Reason: " + wide_error + L"\n\n";
-          }
-        }
-        text += L"Correct the reported problem, then open CrossDesk again.";
+        const int language = static_cast<int>(config_center_->GetLanguage());
+        const auto text = localization::WindowsText(
+            localization::windows_shared_identity_failed[language] + "\n\n" + identity_error +
+            "\n\n" + localization::windows_shared_identity_retry[language]);
         MessageBoxW(nullptr, text.c_str(), L"CrossDesk",
                     MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
       }
@@ -3940,11 +3978,14 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
       auto& display = state.StateFor(*info);
       if (display.pending) return;
       const bool follow = index == 0;
-      if (follow || info->current == view.resolution_choices.modes[index - 1]) {
+      if (follow || (!info->virtual_follow &&
+                     info->current == view.resolution_choices.modes[index - 1])) {
         const bool saved = remote_display_settings_.RememberResolution(
             props->device_preference_key_, info->CurrentPreference(), follow);
         if (!saved) LOG_WARN("Could not save remote display resolution");
         display.SetPreference(follow, saved);
+        view.last_viewport = {};
+        view.last_viewport_scale = 0;
         view.next_controller_resolution_poll = 0;
         return;
       }
@@ -7184,6 +7225,7 @@ void GuiApplication::SyncStreamResolution(StreamView& view) {
                       props.capture_state_ == RemoteSession::CaptureState::Live;
   const int id = props.selected_display_;
   std::optional<DisplayResolutionChange> change;
+  bool adjusting = false;
   bool enabled = false, failed = false, save_failed = false;
   bool rebuild = false;
   {
@@ -7205,12 +7247,32 @@ void GuiApplication::SyncStreamResolution(StreamView& view) {
         if (!display->pending && now >= view.next_controller_resolution_poll) {
           view.next_controller_resolution_poll = now + 500;
           const auto key = info->display_key;
+          const bool logical_window = UsesLogicalViewport(*info);
+#if defined(__APPLE__)
+          const bool supports_vdd = info->supports_virtual_follow;
+#else
+          const bool supports_vdd = false;
+#endif
           lock.unlock();
           // During recovery the old slot stays selected until the first frame
           // of the requested display arrives. Avoid changing that old screen.
           const auto selection = props.display_windows_.Poll(std::chrono::steady_clock::now());
-          const auto target = selection.current == id && selection.pending < 0
-                                  ? ControllerPrimaryDesktop() : ControllerDesktop{};
+          auto target = selection.current == id && selection.pending < 0
+                            ? ControllerDisplayTarget(*view.window, supports_vdd, logical_window)
+                            : ControllerDesktop{};
+          const bool viewport = supports_vdd || logical_window;
+          if (viewport) view.next_controller_resolution_poll = now + 100;
+          // Send the first size before privacy admission. Coalesce subsequent
+          // zoom, tab and backing-scale changes across two stable samples.
+          if (viewport && target.mode.width &&
+              (view.last_viewport != target.mode || view.last_viewport_scale != target.viewport_scale)) {
+            view.last_viewport_scale = target.viewport_scale;
+            const auto previous = std::exchange(view.last_viewport, target.mode);
+            if (previous.width) {
+              view.next_controller_resolution_poll = now + 150;
+              target = {};
+            }
+          }
           lock.lock();
           // A topology update or a reply can arrive during the native query.
           info = state.Find(id);
@@ -7219,12 +7281,24 @@ void GuiApplication::SyncStreamResolution(StreamView& view) {
               props.capture_state_ != RemoteSession::CaptureState::Live ||
               props.connection_status_ != MiniRtcConnectionConnected) return;
           display = &state.StateFor(*info);
-          if (state.BeginFollowing(*info, target.mode, now, target.scale)) change = display->requested;
+          if (logical_window != UsesLogicalViewport(*info)) return;
+          if (state.BeginFollowing(*info, target.mode, now, target.scale,
+                                   logical_window || !target.viewport_modes.empty(), target.viewport_scale)) {
+            change = display->requested;
+            if (change->virtual_follow) change->viewport_modes = std::move(target.viewport_modes);
+            LOG_INFO("Display resolution: following {}x{} scale={} requested={}x{} virtual={}",
+                     target.mode.width, target.mode.height, target.scale,
+                     change->resolution.width, change->resolution.height, change->virtual_follow);
+          }
         }
       } else {
         view.next_controller_resolution_poll = 0;
       }
       enabled = state.desktop_available && !props.view_only_ && !display->pending;
+      // Keep fast in-place switches quiet. Use the pending request's
+      // lifetime so rejection, timeout and disconnect all clear the notice.
+      adjusting = display->pending && display->automatic && display->requested.display_id == id &&
+                  now >= display->request_tick && now - display->request_tick >= 400;
       failed = display->ShowFailure();
       save_failed = display->save_failed;
       const bool follow = display->follow_enabled.value_or(false);
@@ -7270,6 +7344,8 @@ void GuiApplication::SyncStreamResolution(StreamView& view) {
     view.window->set_remote_resolution_index(selected);
   }
   view.window->set_remote_resolution_enabled(enabled);
+  view.window->set_resizing_text(UiText(adjusting
+      ? localization::screen_size_adjusting[localization_language_index_] : ""));
   view.window->set_remote_resolution_feedback(UiText(
       failed ? localization::video_settings_failed[localization_language_index_] :
       save_failed ? localization::Literal("保存失败，请重试", localization_language_index_) : ""));

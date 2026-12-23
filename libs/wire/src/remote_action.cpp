@@ -27,6 +27,14 @@ json DisplayResolutionsJson(const std::vector<DisplayResolutionInfo>& displays) 
       modes.push_back({{"width", mode.width}, {"height", mode.height}});
     auto value = DisplayResolutionPreferenceJson(display.CurrentPreference());
     value["display_id"] = display.display_id;
+    if (display.supports_virtual_follow) value["supports_virtual_follow"] = true;
+    if (display.virtual_follow) value["virtual_follow"] = true;
+    switch (display.viewport_follow) {
+      case ViewportFollow::modes: value["viewport_follow"] = "modes"; break;
+      case ViewportFollow::headless: value["viewport_follow"] = "headless"; break;
+      case ViewportFollow::isolate: value["viewport_follow"] = "isolate"; break;
+      case ViewportFollow::none: break;
+    }
     if (display.desktop_scale != 1.0f && ValidDesktopScale(display.desktop_scale))
       value["desktop_scale"] = display.desktop_scale;
     value["modes"] = std::move(modes);
@@ -95,6 +103,12 @@ bool ReadDisplayResolutions(const json& values,
     if (!ReadDisplayKey(value, display.display_id, display.display_key) ||
         !ReadResolution(value, display.current) ||
         !ReadDisplayPixelSize(value, display.pixel_size)) return false;
+    display.supports_virtual_follow = value.value("supports_virtual_follow", json{}) == true;
+    display.virtual_follow = value.value("virtual_follow", json{}) == true;
+    const auto viewport = value.value("viewport_follow", json{});
+    if (viewport == "modes") display.viewport_follow = ViewportFollow::modes;
+    if (viewport == "headless") display.viewport_follow = ViewportFollow::headless;
+    if (viewport == "isolate") display.viewport_follow = ViewportFollow::isolate;
     if (const auto scale = value.find("desktop_scale");
         scale != value.end() && scale->is_number() && ValidDesktopScale(scale->get<double>()))
       display.desktop_scale = scale->get<float>();
@@ -423,6 +437,22 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
           {"display_id", change.display_id}, {"display_key", change.display_key},
           {"width", change.resolution.width}, {"height", change.resolution.height},
           {"request_id", change.request_id}, {"accepted", change.accepted}};
+      if (change.viewport_scale) {
+        if (change.viewport_scale != 1 && change.viewport_scale != 2) return {};
+        object["display_resolution"]["viewport_scale"] = change.viewport_scale;
+      }
+      if (change.virtual_follow) {
+        if (!ValidVirtualFollowResolution(change.resolution)) return {};
+        object["display_resolution"]["virtual_follow"] = true;
+        if (action.type == ControlType::display_resolution) {
+          if (change.viewport_modes.size() > 2) return {};
+          for (const auto& mode : change.viewport_modes) {
+            if (!ValidVirtualFollowResolution(mode)) return {};
+            object["display_resolution"]["viewport_modes"].push_back(
+                {{"width", mode.width}, {"height", mode.height}});
+          }
+        }
+      }
       if (action.type == ControlType::display_resolution_status)
         object["display_resolutions"] = DisplayResolutionsJson(action.display_resolutions);
       break;
@@ -597,6 +627,25 @@ bool RemoteAction::FromJson(const std::string& json_string,
             !ReadInteger(value, "request_id", 1, UINT32_MAX, request_id)) return false;
         change.request_id = uint32_t(request_id);
         change.accepted = false;
+        change.virtual_follow = value.value("virtual_follow", json{}) == true;
+        if (change.virtual_follow && !ValidVirtualFollowResolution(change.resolution)) return false;
+        change.viewport_scale = 0;
+        if (value.contains("viewport_scale")) {
+          int64_t scale = 0;
+          if (!ReadInteger(value, "viewport_scale", 1, 2, scale)) return false;
+          change.viewport_scale = int(scale);
+        }
+        change.viewport_modes.clear();
+        if (output.type == ControlType::display_resolution && change.virtual_follow) {
+          if (const auto modes = value.find("viewport_modes"); modes != value.end()) {
+            if (!modes->is_array() || modes->size() > 2) return false;
+            for (const auto& entry : *modes) {
+              DisplayResolution mode;
+              if (!ReadResolution(entry, mode) || !ValidVirtualFollowResolution(mode)) return false;
+              change.viewport_modes.push_back(mode);
+            }
+          }
+        }
         if (output.type == ControlType::display_resolution_status) {
           change.accepted = value.at("accepted").get<bool>();
           if (!ReadDisplayResolutions(object.at("display_resolutions"),

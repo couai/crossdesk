@@ -32,6 +32,20 @@ inline bool ValidDisplayResolution(const DisplayResolution &mode) {
          mode.height <= 32768;
 }
 
+inline bool ValidVirtualFollowResolution(DisplayResolution mode) {
+  // A controller supplies this size before the driver can enumerate it.
+  // Use the same bounds and alignment as VDD and the desktop video receiver.
+  return mode.width > 0 && mode.height > 0 && mode.width <= 16384 &&
+         mode.height <= 16384 && mode.width % 2 == 0 && mode.height % 2 == 0;
+}
+
+inline bool SameDisplayAspect(DisplayResolution a, DisplayResolution b) {
+  // Ignore sub-pixel differences such as 1366x768 vs 1920x1080.
+  const int64_t delta = int64_t(a.width) * b.height - int64_t(b.width) * a.height;
+  const int tolerance = std::max({a.width, a.height, b.width, b.height});
+  return delta >= -tolerance && delta <= tolerance;
+}
+
 inline bool ValidDesktopScale(double scale) {
   return scale >= 1.0 && scale <= 5.0;
 }
@@ -42,6 +56,10 @@ struct DisplayResolutionPreference {
   DisplayResolution resolution;
   std::optional<DisplayResolution> pixel_size;
 };
+
+// Window targets are logical desktop units. An isolated output can temporarily
+// disable local panels, so controllers offer it separately from mode matching.
+enum class ViewportFollow { none, modes, headless, isolate };
 
 struct DisplayResolutionInfo {
   int display_id = 0;
@@ -54,6 +72,12 @@ struct DisplayResolutionInfo {
   // Mode units per logical desktop unit. macOS modes already use points.
   // This is live monitor state and must stay out of fixed-mode preferences.
   float desktop_scale = 1.0f;
+  // An isolated virtual output temporarily carries this physical slot.
+  // The key and fixed choices still refer to the original monitor.
+  bool supports_virtual_follow = false;
+  bool virtual_follow = false;
+
+  ViewportFollow viewport_follow = ViewportFollow::none;
 
   DisplayResolutionPreference CurrentPreference() const {
     return {display_key, current, pixel_size};
@@ -61,7 +85,9 @@ struct DisplayResolutionInfo {
   bool operator==(const DisplayResolutionInfo &other) const {
     return display_id == other.display_id && display_key == other.display_key &&
            current == other.current && modes == other.modes && pixel_size == other.pixel_size &&
-           desktop_scale == other.desktop_scale;
+           desktop_scale == other.desktop_scale &&
+           supports_virtual_follow == other.supports_virtual_follow &&
+           virtual_follow == other.virtual_follow && viewport_follow == other.viewport_follow;
   }
 };
 
@@ -71,6 +97,13 @@ struct DisplayResolutionChange {
   DisplayResolution resolution;
   uint32_t request_id = 0;
   bool accepted = false;
+  bool virtual_follow = false;
+  // Optional window sizes to advertise when provisioning a temporary VDD.
+  // The driver reads its mode table only once, at device creation.
+  std::vector<DisplayResolution> viewport_modes;
+  // Nonzero only with negotiated logical viewport matching. The requested
+  // density is a hint. The reply's pixel_size reports the actual backing.
+  int viewport_scale = 0;
 };
 
 // JSON-free boundary for native bridges that do not expose the JSON library.
