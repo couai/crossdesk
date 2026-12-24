@@ -1140,7 +1140,17 @@ ControllerDesktop ControllerDisplayTarget([[maybe_unused]] const ui::StreamWindo
   }
 #endif
 #if defined(__APPLE__)
-  desktop.mode = MacPrimaryDesktopResolution(desktop.scale);
+  // Hosts limited to physical modes should also match the screen containing
+  // the fullscreen window. AppKit already excluded the camera housing.
+  if (stream.get_fullscreen_transitioning()) return {};
+  if (stream.get_fullscreen_enabled()) {
+    desktop.scale = stream.window().scale_factor();
+    if (!ValidDesktopScale(desktop.scale)) return {};
+    desktop.mode = {int(std::lround(stream.get_video_area_width() * desktop.scale)),
+                    int(std::lround(stream.get_video_area_height() * desktop.scale))};
+  } else {
+    desktop.mode = MacPrimaryDesktopResolution(desktop.scale);
+  }
   return desktop;
 #else
   const auto display = SDL_GetPrimaryDisplay();
@@ -1315,13 +1325,35 @@ struct CursorTexture {
   std::weak_ptr<const CapturedCursorImage> pixels;
   slint::Image image;
   float bitmap_scale = 1.f;
+  bool centered_hotspot = false;
+
+  ui::CursorDisplaySize DisplaySize(gui_detail::RemoteSession& session, int slot,
+                                    RemoteCursorShape shape) const {
+    // Hosts report application cursors as default_cursor. Brush tips are
+    // centered on the stroke, while the standard arrow points from its tip.
+    if (shape != RemoteCursorShape::default_cursor || !centered_hotspot) return {};
+    const auto bitmap = pixels.lock();
+    if (!bitmap) return {};
+    std::lock_guard lock(session.remote_version_mutex_);
+    if (slot < 0 || slot >= static_cast<int>(session.display_info_list_.size())) return {};
+    const auto& display = session.display_info_list_[slot];
+    // The host reports desktop coordinates in points on Retina displays.
+    // Encoded frame resolution can change independently of this extent.
+    const float width = display.width * bitmap->scale_factor;
+    const float height = display.height * bitmap->scale_factor;
+    if (!std::isfinite(width) || !std::isfinite(height) ||
+        width < bitmap->width || height < bitmap->height) return {};
+    return {width, height};
+  }
 };
 
 CursorTexture MakeCursorTexture(const std::shared_ptr<const CapturedCursorImage>& bitmap) {
   slint::SharedPixelBuffer<slint::Rgba8Pixel> pixels(bitmap->width, bitmap->height);
   std::memcpy(pixels.begin(), bitmap->rgba.data(), bitmap->rgba.size());
   constexpr float kVisibleEdge = 21.f;  // Logical height of the fallback arrow.
-  return {bitmap, slint::Image(std::move(pixels)), 1.f / CursorPixelsPerLogicalUnit(*bitmap, kVisibleEdge)};
+  const auto metrics = MeasureCursorBitmap(*bitmap, kVisibleEdge);
+  return {bitmap, slint::Image(std::move(pixels)), 1.f / metrics.pixels_per_logical_unit,
+          metrics.centered_hotspot};
 }
 
 void* NativeCursorWindow([[maybe_unused]] slint::Window& window) {
@@ -1344,7 +1376,16 @@ void SyncWindowCursor(Window& window, void* handle, const CapturedCursorImage* b
     spec.mode = NativeCursorMode::Bitmap;
     spec.image_id = id;
     spec.bitmap = bitmap;
-    spec.scale = window->get_remote_cursor_bitmap_scale();
+    spec.scale = window->get_remote_cursor_draw_scale();
+    // A native cursor would clamp an enlarged brush and misrepresent the
+    // stroke. Let the video overlay draw it at full size in that case.
+    float native_scale = spec.scale;
+#if defined(_WIN32)
+    native_scale *= window->window().scale_factor();
+#endif
+    if (window->get_remote_cursor_display().width > 0 &&
+        std::max(bitmap->width, bitmap->height) * native_scale > kMaxNativeCursorExtent)
+      spec.mode = NativeCursorMode::Transparent;
   }
   if (spec.mode != NativeCursorMode::System) {
     const auto bounds = window->get_remote_cursor_frame();
@@ -1427,7 +1468,7 @@ struct GuiApplication::StreamView {
   std::chrono::steady_clock::time_point retry_display_subscription{};
 
   CursorImageCache<CursorTexture> cursor_textures;
-  std::weak_ptr<const CapturedCursorImage> stream_cursor_pixels;
+  CursorTexture stream_cursor;
   std::shared_ptr<const CapturedCursorImage> native_cursor_bitmap;
   uint64_t native_cursor_image_id = 0;
   void* native_cursor_window = nullptr;
@@ -1534,7 +1575,6 @@ struct GuiApplication::StreamView {
 #if defined(__APPLE__)
     const bool fullscreen = IsStreamWindowFullscreen(native.appkit_view());
     const bool maximized = !fullscreen && native.is_maximized();
-    stream.set_immersive_fullscreen(fullscreen && IsMacStreamImmersiveFullscreen(native.appkit_view()));
 #else
     const bool fullscreen = native.is_fullscreen();
     const bool maximized = native.is_maximized();
@@ -1715,6 +1755,7 @@ struct GuiApplication::SlintUi {
       if (cursor.pixels.lock() != bitmap) cursor = MakeCursorTexture(bitmap);
       tile.cursor_image = cursor.image;
       tile.cursor_scale = cursor.bitmap_scale;
+      tile.cursor_display = cursor.DisplaySize(props, display, state.shape);
       tile.cursor_hotspot_x = bitmap->hotspot_x;
       tile.cursor_hotspot_y = bitmap->hotspot_y;
     }
@@ -3892,12 +3933,6 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
   stream->on_switch_display([this, &view](int tab) {
     if (tab >= 0 && size_t(tab) < view.tab_displays.size())
       SwitchStreamDisplay(view, view.tab_displays[tab]);
-  });
-  stream->on_power_management([this, &view] {
-    const auto& session = view.session;
-    if (!session || session->closing_ || session->view_only_ || !session->control_mouse_ ||
-        session->connection_status_ != MiniRtcConnectionConnected) return;
-    OpenPower(session->DeviceRecordId());
   });
   stream->on_send_shortcut([this, &view](slint::SharedString shortcut) {
     const auto& props = view.session;
@@ -6375,7 +6410,7 @@ void GuiApplication::SyncStreamCursor(StreamView& view) {
   stream->set_remote_cursor_frame_width(frame_width);
   stream->set_remote_cursor_frame_height(frame_height);
 
-  if (bitmap && bitmap != view.stream_cursor_pixels.lock()) {
+  if (bitmap && bitmap != view.stream_cursor.pixels.lock()) {
     const auto* texture = view.cursor_textures.Find(id);
     if (!texture || texture->pixels.lock() != bitmap) {
       view.cursor_textures.Insert(id, MakeCursorTexture(bitmap));
@@ -6389,10 +6424,10 @@ void GuiApplication::SyncStreamCursor(StreamView& view) {
     stream->set_remote_cursor_image_height(bitmap->height);
     stream->set_remote_cursor_hotspot_x(bitmap->hotspot_x);
     stream->set_remote_cursor_hotspot_y(bitmap->hotspot_y);
-    view.stream_cursor_pixels = bitmap;
+    view.stream_cursor = *texture;
   } else if (!bitmap && was_bitmap) {
     stream->set_remote_cursor_image({});
-    view.stream_cursor_pixels.reset();
+    view.stream_cursor = {};
   }
   stream->set_remote_cursor_use_bitmap(bool(bitmap));
   const auto host = HostCursorPositionFor(state, bool(bitmap));
@@ -6405,6 +6440,7 @@ void GuiApplication::SyncStreamCursor(StreamView& view) {
   };
   const auto& legacy = props->legacy_display_input_;
   const int main_slot = props->selected_display_.load();
+  stream->set_remote_cursor_display(view.stream_cursor.DisplaySize(*props, main_slot, shape));
   stream->set_host_cursor(host_position(main_slot, legacy.Target() < 0 || legacy.Target() == main_slot));
   view.SyncNativeCursor();
 
@@ -6417,6 +6453,8 @@ void GuiApplication::SyncStreamCursor(StreamView& view) {
     window->set_suppress_local_cursor(separate ? suppressed : props->display_input_supported_.load());
     window->set_remote_cursor_shape(separate ? static_cast<int>(shape) : 0);
     window->set_host_cursor(host_position(slot, separate));
+    window->set_remote_cursor_display(separate ? view.stream_cursor.DisplaySize(*props, slot, shape)
+                                               : ui::CursorDisplaySize{});
     if (separate && bitmap) {
       if (display.cursor_pixels.lock() != bitmap) {
         window->set_remote_cursor_image(stream->get_remote_cursor_image());
@@ -7202,7 +7240,6 @@ void GuiApplication::SyncStreamDisplayTabs(StreamView& view, bool connected) {
   auto* metal = dynamic_cast<MacMetalVideoRenderer*>(view.renderer.get());
   const bool native_tabs = metal && metal->IsAttached();
   const auto& strings = stream->global<ui::StreamStrings>();
-  strings.set_power(UiText(localization::Literal("电源管理", localization_language_index_)));
   const auto open_label = strings.get_open_display_window();
   const auto open_help = can_open ? strings.get_display_window_quality_hint() : stream->get_display_window_tooltip();
   if (native_tabs &&
@@ -8495,6 +8532,18 @@ void GuiApplication::BindWakeCallbacks() {
 #ifdef _WIN32
   dialog.set_adapters_available(true);
 #endif
+  dialog.on_power_disabled_reason([this](slint::SharedString device) {
+    const auto target = PowerTarget(std::string(device));
+    if (power_.Available(PowerContext(), target) && PowerControlAllowed(target.id))
+      return slint::SharedString{};
+    const char* reason = "当前设备或连接不支持此操作。";
+    if (target.Lan()) {
+      const auto pin = power_.policy.Pin(target);
+      if (target.pin.empty()) reason = "请先用固定密码直连一次，以确认设备身份。";
+      else if (!pin.empty() && pin != target.pin) reason = "设备身份已变化，请核实目标设备。";
+    }
+    return UiText(localization::Literal(reason, localization_language_index_));
+  });
   dialog.on_action([this](slint::SharedString command, slint::SharedString value) {
     auto& view = ui_->main->global<ui::WakeUi>();
     const std::string action(command);
