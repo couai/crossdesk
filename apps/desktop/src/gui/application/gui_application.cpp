@@ -2750,17 +2750,15 @@ void GuiApplication::ResetSettingsUi(bool gallery_window) {
   main->set_lock_on_disconnect_enabled(config_center_->IsLockOnDisconnect());
   main->set_trusted_devices_only(config_center_->IsTrustedDevicesOnly());
 #if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
-  main->set_privacy_setting_available(true);
-  main->set_lock_on_disconnect_available(true);
-#else
-  main->set_privacy_setting_available(false);
-  main->set_lock_on_disconnect_available(false);
-#endif
-#if defined(_WIN32) || defined(__APPLE__)
+  main->set_privacy_setting_available(!IsWaylandSession());
   const auto mode = config_center_->GetPrivacyScreenMode();
   const auto& modes = kPrivacyScreenModes;
   const auto selected = std::find(std::begin(modes), std::end(modes), mode);
   main->set_privacy_mode_index(selected == std::end(modes) ? 0 : static_cast<int>(selected - modes));
+  main->set_lock_on_disconnect_available(true);
+#else
+  main->set_privacy_setting_available(false);
+  main->set_lock_on_disconnect_available(false);
 #endif
 #if defined(__OHOS__)
   // The sandbox default is not the system desktop. Show the actual receive
@@ -5468,6 +5466,12 @@ void GuiApplication::UpdateLocalization() {
   ui_localization::ApplyStreamWindowStrings(ui_->main, language);
   ui_localization::ApplyMainWindowStrings(ui_->wall, language);
   ui_localization::ApplyStreamWindowStrings(ui_->wall, language);
+#if defined(__linux__) && !defined(__OHOS__)
+  if (IsWaylandSession()) {
+    for (const auto& window : {ui_->main, ui_->wall})
+      window->set_privacy_mode_options(std::make_shared<slint::VectorModel<slint::SharedString>>());
+  }
+#endif
   for (auto& [_, view] : ui_->streams) {
     ui_localization::ApplyStreamWindowStrings(view.window, language);
     for (auto& [slot, display] : view.display_windows) {
@@ -7266,12 +7270,23 @@ void GuiApplication::SyncStreamResolution(StreamView& view) {
           view.next_controller_resolution_poll = now + 500;
           const auto key = info->display_key;
           const bool logical_window = UsesLogicalViewport(*info);
+          const bool exact_isolation = info->viewport_follow == ViewportFollow::isolate_exact;
 #if defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
           const bool supports_vdd = info->supports_virtual_follow;
 #else
           const bool supports_vdd = false;
 #endif
           lock.unlock();
+          // Linux cannot change a physical mode while its privacy guard
+          // owns the gamma ramp, even for a native size such as 1920x1080.
+          bool privacy_active = false;
+          if (exact_isolation) {
+            std::lock_guard privacy_lock(props.privacy_status_mutex_);
+            const auto& status = props.privacy_status_;
+            privacy_active = props.privacy_status_received_ &&
+                (status.overlay_active || status.state == PrivacyState::on ||
+                 status.state == PrivacyState::starting);
+          }
           bool match_window = true;
           if (logical_window) {
             std::lock_guard version_lock(props.remote_version_mutex_);
@@ -7307,7 +7322,8 @@ void GuiApplication::SyncStreamResolution(StreamView& view) {
           display = &state.StateFor(*info);
           if (logical_window != UsesLogicalViewport(*info)) return;
           if (state.BeginFollowing(*info, target.mode, now, target.scale,
-                                   logical_window || !target.viewport_modes.empty(), target.viewport_scale)) {
+                                   logical_window || !target.viewport_modes.empty(),
+                                   target.viewport_scale, privacy_active)) {
             change = display->requested;
             if (change->virtual_follow) change->viewport_modes = std::move(target.viewport_modes);
             LOG_INFO("Display resolution: following {}x{} scale={} requested={}x{} virtual={}",
@@ -9777,7 +9793,7 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
         localization::Literal("保存失败，请重试", localization_language_index_)));
     return false;
   }
-#if defined(_WIN32) || defined(__APPLE__)
+#if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
   const int mode_index = main->get_privacy_mode_index();
   const auto& modes = kPrivacyScreenModes;
   if (mode_index < 0 || mode_index >= static_cast<int>(std::size(modes)) ||
