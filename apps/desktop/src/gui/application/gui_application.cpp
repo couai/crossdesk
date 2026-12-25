@@ -4144,6 +4144,36 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
     }
     SendDisplayResolution(*props, change);
   });
+  stream->on_change_remote_scale([this, &view](int index) {
+    const auto& props = view.session;
+    const auto& choices = view.resolution_choices;
+    if (!props->peer_ || props->closing_ || props->view_only_ ||
+        props->connection_status_ != MiniRtcConnectionConnected ||
+        choices.display_id != props->selected_display_ ||
+        index < 0 || index >= int(choices.scale_percentages.size())) return;
+    DisplayResolutionChange change;
+    {
+      std::lock_guard lock(props->display_resolution_mutex_);
+      auto& state = props->display_resolution_;
+      const int percent = choices.scale_percentages[index];
+      if (percent == choices.ScalePercent()) {
+        // Re-selecting a verified level also allows retrying a failed save.
+        const auto* current = state.Find(choices.display_id);
+        if (!current || *current != choices || !state.desktop_available) return;
+        auto& display = state.StateFor(*current);
+        if (display.pending) return;
+        if (display.requested.scale_percent) display.failed = false;
+        display.scale_checked = true;
+        display.scale_save_failed = !remote_display_settings_.RememberScale(
+            props->device_preference_key_, *current);
+        return;
+      }
+      if (!state.BeginScale(choices, percent, SDL_GetTicks())) return;
+      change = state.StateFor(choices).requested;
+    }
+    view.window->set_remote_resolution_enabled(false);
+    SendDisplayResolution(*props, change);
+  });
   stream->on_toggle_audio([this, &view] {
     const auto& props = view.session;
     if (!props->connection_established_) {
@@ -7382,7 +7412,7 @@ void GuiApplication::SyncStreamDisplayTabs(StreamView& view, bool connected) {
   stream->set_selected_display(selected);
 }
 
-void GuiApplication::SyncStreamResolution(StreamView& view) {
+void GuiApplication::SyncStreamResolution(StreamView& view, bool other_controllers) {
   auto& props = *view.session;
   const auto now = SDL_GetTicks();
   const bool connected = !props.closing_ && props.peer_ &&
@@ -7409,7 +7439,8 @@ void GuiApplication::SyncStreamResolution(StreamView& view) {
       if (!display->follow_enabled.has_value())
         display->follow_enabled = remote_display_settings_.FollowsController(
             props.device_preference_key_, info->display_key);
-      if (*display->follow_enabled && state.desktop_available && !props.view_only_ && active) {
+      if (!info->modes.empty() && *display->follow_enabled && state.desktop_available &&
+          !props.view_only_ && active) {
         if (!display->pending && now >= view.next_controller_resolution_poll) {
           view.next_controller_resolution_poll = now + 500;
           const auto key = info->display_key;
@@ -7431,12 +7462,8 @@ void GuiApplication::SyncStreamResolution(StreamView& view) {
                 (status.overlay_active || status.state == PrivacyState::on ||
                  status.state == PrivacyState::starting);
           }
-          bool match_window = true;
-          if (logical_window) {
-            std::lock_guard version_lock(props.remote_version_mutex_);
-            match_window = !props.other_controllers_connected_ && view.display_windows.empty() &&
-                           view.subscribed_displays.empty();
-          }
+          const bool match_window = !logical_window ||
+              (!other_controllers && view.display_windows.empty() && view.subscribed_displays.empty());
           // During recovery the old slot stays selected until the first frame
           // of the requested display arrives. Avoid changing that old screen.
           const auto selection = props.display_windows_.Poll(std::chrono::steady_clock::now());
@@ -7478,10 +7505,24 @@ void GuiApplication::SyncStreamResolution(StreamView& view) {
       } else {
         view.next_controller_resolution_poll = 0;
       }
+      // Let resolution matching select the actual output first. Use its
+      // current capabilities and the same acknowledgement path as a drag.
+      const bool waiting_for_follow = display->follow_enabled.value_or(false) && !info->modes.empty() &&
+          !display->follow && view.display_windows.empty() && view.subscribed_displays.empty();
+      if (!waiting_for_follow && !display->scale_checked && !display->pending && !display->failed &&
+          info->scale_percentages.size() > 1 && active && state.desktop_available &&
+          !props.view_only_ && !other_controllers) {
+        const auto selection = props.display_windows_.Poll(std::chrono::steady_clock::now());
+        if (selection.current == id && selection.pending < 0) {
+          const int saved = remote_display_settings_.GetScale(props.device_preference_key_, *info);
+          if (state.BeginScale(*info, saved, now, /*restoring=*/true))
+            change = display->requested;
+        }
+      }
       enabled = state.desktop_available && !props.view_only_ && !display->pending;
       notice.Sync(*display, *info, now);
       failed = display->ShowFailure();
-      save_failed = display->save_failed;
+      save_failed = display->save_failed || display->scale_save_failed;
       const bool follow = display->follow_enabled.value_or(false);
       rebuild = view.resolution_language != localization_language_index_ ||
                 view.resolution_follow != follow || !(view.resolution_choices == *info);
@@ -7530,6 +7571,16 @@ void GuiApplication::SyncStreamResolution(StreamView& view) {
     view.window->set_follow_resolution(UiText(follow_resolution));
     ui::UpdateModelRows(*view.resolution_model, std::move(resolutions));
     view.window->set_remote_resolution_index(selected);
+    view.window->set_remote_scale_options(
+        std::make_shared<slint::VectorModel<int>>(display.scale_percentages));
+  }
+  // Leave a live drag alone. Reconcile even a rejected request whose host
+  // snapshot has not changed when the controls become available again.
+  if (rebuild || (enabled && !view.window->get_remote_resolution_enabled())) {
+    const auto& display = view.resolution_choices;
+    const auto& options = display.scale_percentages;
+    const auto current = std::find(options.begin(), options.end(), display.ScalePercent());
+    view.window->set_remote_scale_index(current == options.end() ? 0 : int(current - options.begin()));
   }
   view.window->set_remote_resolution_enabled(enabled);
   view.window->set_resizing_text(UiText(notice.request_id
@@ -7848,7 +7899,7 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
   view.ObserveWindowState();
   stream->set_stats_visible(props->net_traffic_stats_button_pressed_);
 
-  SyncStreamResolution(view);
+  SyncStreamResolution(view, other_controllers);
   SyncStreamCursor(view);
 
   const auto net = props->net_traffic_stats_.Load();
