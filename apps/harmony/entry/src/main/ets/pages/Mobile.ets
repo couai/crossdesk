@@ -11,6 +11,8 @@ import { AnnouncementSpan, announcementSpans } from '../mobile/AnnouncementText'
 import { util } from '@kit.ArkTS';
 import { ColorMetrics, KeyboardAvoidMode, LengthMetrics, SegmentButtonV2Items, TabSegmentButtonV2 } from '@kit.ArkUI';
 
+const SHOW_WAKE_ON_LAN: boolean = false;
+
 interface LicenseDocument { title: string; asset: string; sha256?: string; }
 interface LicenseComponent { id: string; name: string; license: string; version: string; sourceURL: string; documents: LicenseDocument[]; }
 interface LicenseCatalog { components: LicenseComponent[]; }
@@ -282,11 +284,6 @@ struct Mobile {
           .backgroundColor(this.theme.input).fontColor(this.theme.ink).enabled(!this.state.wakeBusy)
           .onChange((value: string) => this.state.wakeProxy = value)
       }
-      Row() {
-        Text(tr("上线后自动连接")).fontSize(15).fontColor(this.theme.ink).layoutWeight(1)
-        Toggle({ type: ToggleType.Switch, isOn: this.state.wakeConnect }).enabled(!this.state.wakeBusy)
-          .onChange((value: boolean) => this.state.wakeConnect = value)
-      }.width('100%')
       if (this.state.wakeStatus) { Text(this.state.wakeStatus).fontSize(14).fontColor(this.theme.secondary) }
       if (!this.state.wakeBusy) {
         MobilePrimaryButton({ label: tr("远程开机"), action: () => this.controller?.wake('start') })
@@ -1051,8 +1048,10 @@ struct Mobile {
       this.Rule()
       this.Action(tr("仅观看"), () => { this.dismissModal(); this.controller?.requestConnection(this.recentId, true); })
       this.Rule()
-      this.Action(tr("远程开机"), () => this.controller?.openWake(this.recentDevice()))
-      this.Rule()
+      if (SHOW_WAKE_ON_LAN) {
+        this.Action(tr("远程开机"), () => this.controller?.openWake(this.recentDevice()))
+        this.Rule()
+      }
       this.Action(tr("修改名称"), () => this.editRecent(false))
       this.Rule()
       this.Action(tr("修改分组"), () => this.editRecent(true))

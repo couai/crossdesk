@@ -63,6 +63,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private TextView announcementBadge;
     private View announcementRefresh;
     private String announcementServer="";
+    private static final boolean SHOW_WAKE_ON_LAN = false;
     private static final String FIXED_PICTURE = "fixedPicture";
     private static final String AUTO_PICTURE_IN_PICTURE = "autoPictureInPicture";
     private static final String RIGHT_CTRL_AS_WIN = "rightCtrlAsWin", ALT_CAPS_AS_ALT_TAB = "altCapsAsAltTab",
@@ -678,7 +679,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
     private void showRecentActions(String server, JSONObject item) {
         String id = item.optString("id");
-        List<String> actions = new ArrayList<>(Arrays.asList("仅观看", "远程开机", "修改名称", "修改分组", "修改连接密码"));
+        List<String> actions = new ArrayList<>(Arrays.asList("仅观看", "修改名称", "修改分组", "修改连接密码"));
+        if (SHOW_WAKE_ON_LAN) actions.add(1, "远程开机");
         if (RecentConnections.supportsWindowsUnlock(item)) actions.add("修改锁屏密码");
         actions.add("删除记录");
         String[] labels = actions.stream().map(L10n::tr).toArray(String[]::new);
@@ -721,9 +723,6 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             fields.addView(text(L10n.tr("唤醒代理 ID（留空则本地发送）"), 13, false));
             fields.addView(proxy, ui.size(-1, 48));
         }
-        CheckBox connect = new CheckBox(this);
-        connect.setText(L10n.tr("上线后自动连接"));
-        fields.addView(connect);
         TextView status = text("", 14, false);
         fields.addView(status);
         ScrollView scroll = new ScrollView(this);
@@ -738,7 +737,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         class Request {
             long wakeToken;
             void busy(boolean value) {
-                for (View input : new View[]{mac, ip, proxy, connect, dialog.getButton(AlertDialog.BUTTON_POSITIVE),
+                for (View input : new View[]{mac, ip, proxy, dialog.getButton(AlertDialog.BUTTON_POSITIVE),
                         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)}) input.setEnabled(!value);
             }
             void run(String action) {
@@ -763,10 +762,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
                     }
                     status.setText(L10n.tr(result.optString("status")));
                     if (result.optBoolean("busy")) mainHandler.postDelayed(() -> run("poll"), 1000);
-                    else if (result.optBoolean("ready") && connect.isChecked()) {
-                        dialog.dismiss();
-                        promptConnection(id);
-                    } else busy(false);
+                    else busy(false);
                 });
             }
         }
