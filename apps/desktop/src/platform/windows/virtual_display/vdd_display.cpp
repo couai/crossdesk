@@ -112,6 +112,7 @@ std::vector<VddSource> VddSources(bool managed_only) {
       auto instance = VddInstance(path.targetInfo);
       if (instance.empty()) continue;
       if (managed_only && !IsPrivacyVddInstance(instance.c_str()) &&
+          _wcsicmp(instance.c_str(), kVddExtendedInstance) &&
           _wcsicmp(instance.c_str(), kVddHeadlessInstance)) continue;
       DISPLAYCONFIG_SOURCE_DEVICE_NAME name{};
       name.header = {DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, sizeof(name),
@@ -578,7 +579,8 @@ std::optional<DISPLAYCONFIG_PATH_INFO> ScalePath(const DISPLAYCONFIG_PATH_TARGET
         (restoring && !SameScaleTarget(path.targetInfo, *restoring))) continue;
     const auto instance = VddInstance(path.targetInfo);
     if (_wcsicmp(instance.c_str(), kVddHeadlessInstance) &&
-        !IsPrivacyVddInstance(instance.c_str())) continue;
+        !IsPrivacyVddInstance(instance.c_str()) &&
+        !(restoring && !_wcsicmp(instance.c_str(), kVddExtendedInstance))) continue;
     if (IsClonedSource(paths, path.sourceInfo)) return std::nullopt;
     return path;
   }
@@ -612,7 +614,7 @@ bool VddScaleOverride::Change(const std::wstring& device, int current, int perce
 
 void VddScaleOverride::Apply(int percent, const DISPLAYCONFIG_PATH_TARGET_INFO* expected) {
   if (!percent || applied_) return;
-  const auto path = ScalePath();
+  const auto path = ScalePath(expected);
   if (!path || (expected && !SameScaleTarget(path->targetInfo, *expected))) return;
   const auto scale = ReadSourceScale(path->sourceInfo);
   if (!scale) {
@@ -729,9 +731,16 @@ std::string ManagedVddKey(const std::wstring& device, LUID* adapter) {
   const char* role = nullptr;
   if (!_wcsicmp(instance.c_str(), kVddHeadlessInstance)) role = kVddHeadlessKey;
   if (IsPrivacyVddInstance(instance.c_str())) role = kVddPrivacyKey;
+  if (!_wcsicmp(instance.c_str(), kVddExtendedInstance)) role = kVddExtendedKey;
   if (!role) return {};
   if (adapter) *adapter = target.adapterId;
   return std::string(role) + "/" + std::to_string(target.id);
+}
+
+std::wstring FindExtendedVddDeviceName() {
+  auto device = FindVddSource({kVddExtendedInstance});
+  if (_wcsicmp(IndependentVddInstance(device).c_str(), kVddExtendedInstance)) return {};
+  return device;
 }
 
 bool SyncVddRefreshRate(bool for_privacy, std::string* error) {
@@ -867,6 +876,37 @@ class ScopedVddMode {
   bool created_ = false;
 };
 
+// The monitor has its own PnP sounds, independent of the software adapter.
+// Include disconnected monitors so the setting is in place before replug.
+void SuppressVddMonitorSounds(const wchar_t* adapter) {
+  constexpr ULONG flags = CM_GETIDLIST_FILTER_ENUMERATOR;
+  ULONG count = 0;
+  if (CM_Get_Device_ID_List_SizeW(&count, L"DISPLAY", flags) != CR_SUCCESS || count <= 1) return;
+  std::vector<wchar_t> ids(count);
+  if (CM_Get_Device_ID_ListW(L"DISPLAY", ids.data(), count, flags) != CR_SUCCESS) return;
+  for (auto id = ids.data(); *id; id += wcslen(id) + 1) {
+    DEVINST monitor;
+    if (CM_Locate_DevNodeW(&monitor, id, CM_LOCATE_DEVNODE_PHANTOM) != CR_SUCCESS) continue;
+    // Other applications can use the same VDD driver and monitor hardware ID.
+    wchar_t parent[MAX_DEVICE_ID_LEN]{};
+    DEVPROPTYPE type;
+    ULONG bytes = sizeof(parent);
+    if (CM_Get_DevNode_PropertyW(monitor, &DEVPKEY_Device_Parent, &type,
+            reinterpret_cast<BYTE*>(parent), &bytes, 0) != CR_SUCCESS ||
+        type != DEVPROP_TYPE_STRING || _wcsicmp(parent, adapter)) continue;
+
+    DEVPROP_BOOLEAN quiet = DEVPROP_FALSE;
+    bytes = sizeof(quiet);
+    if (CM_Get_DevNode_PropertyW(monitor, &DEVPKEY_Device_NoConnectSound, &type,
+            reinterpret_cast<BYTE*>(&quiet), &bytes, 0) == CR_SUCCESS &&
+        type == DEVPROP_TYPE_BOOLEAN && quiet == DEVPROP_TRUE) continue;
+    quiet = DEVPROP_TRUE;
+    const auto result = CM_Set_DevNode_PropertyW(monitor, &DEVPKEY_Device_NoConnectSound,
+        DEVPROP_TYPE_BOOLEAN, reinterpret_cast<BYTE*>(&quiet), sizeof(quiet), 0);
+    if (result != CR_SUCCESS) LOG_DEBUG("VDD: cannot suppress monitor sounds, result={}", result);
+  }
+}
+
 struct DeviceCreation {
   HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
   HRESULT result = E_PENDING;
@@ -902,8 +942,9 @@ VddDisplay::~VddDisplay() {
 
 bool VddDisplay::WaitForTarget(bool for_privacy, const std::atomic<bool>& cancelled) {
   return WaitUntil(10000, [&] {
-    return cancelled.load() || (for_privacy ? Connected(instance_) :
-                                              !FindVddSource({instance_.c_str()}).empty());
+    const bool activate_explicitly = for_privacy || !_wcsicmp(instance_.c_str(), kVddExtendedInstance);
+    return cancelled.load() || (activate_explicitly ? Connected(instance_) :
+                                                      !FindVddSource({instance_.c_str()}).empty());
   }) && !cancelled.load();
 }
 
@@ -920,8 +961,9 @@ bool VddDisplay::Acquire(const VirtualDisplaySettings& settings, bool for_privac
   if (!CreateWellKnownSid(WinBuiltinAdministratorsSid, nullptr, sid, &size) ||
       !CheckTokenMembership(nullptr, sid, &admin) || !admin)
     return AcquireRemote(settings, for_privacy, error, cancelled);
-  if ((!settings.viewport_output && InstallVddDriver(error) != ERROR_SUCCESS) ||
-      cancelled.load()) return false;
+  const bool needs_setup = !settings.viewport_output &&
+      !(settings.extended_output && IsVddDriverStaged());
+  if ((needs_setup && InstallVddDriver(error) != ERROR_SUCCESS) || cancelled.load()) return false;
   return Create(settings, for_privacy, error, [&](const std::wstring&) {
     return WaitForTarget(for_privacy, cancelled);
   });
@@ -939,13 +981,23 @@ bool VddDisplay::Create(const VirtualDisplaySettings& settings, bool for_privacy
   }
   SW_DEVICE_CREATE_INFO info{};
   info.cbSize = sizeof(info);
-  info.pszInstanceId = !for_privacy ? L"Headless" :
-      settings.viewport_output ? L"PrivacyViewport" : L"Privacy";
+  const auto* adapter = settings.extended_output ? kVddExtendedInstance :
+      !for_privacy ? kVddHeadlessInstance :
+      settings.viewport_output ? kVddViewportInstance : kVddPrivacyInstance;
+  info.pszInstanceId = wcsrchr(adapter, L'\\') + 1;
   info.pszzHardwareIds = L"MttVDD\0";
   info.pszDeviceDescription = L"CrossDesk Virtual Display";
   info.CapabilityFlags = SWDeviceCapabilitiesRemovable | SWDeviceCapabilitiesSilentInstall |
                          SWDeviceCapabilitiesDriverRequired;
-  const HRESULT hr = SwDeviceCreate(L"CrossDeskVDD", L"HTREE\\ROOT\\0", &info, 0, nullptr,
+  // Set this before PnP announces arrival. The broker also creates the
+  // extension reserved by privacy mode under its own, non-privacy role.
+  const bool quiet = for_privacy || settings.extended_output;
+  if (quiet) SuppressVddMonitorSounds(adapter);
+  DEVPROP_BOOLEAN no_connect_sound = DEVPROP_TRUE;
+  const DEVPROPERTY sound{{DEVPKEY_Device_NoConnectSound, DEVPROP_STORE_SYSTEM, nullptr},
+                          DEVPROP_TYPE_BOOLEAN, sizeof(no_connect_sound), &no_connect_sound};
+  const HRESULT hr = SwDeviceCreate(L"CrossDeskVDD", L"HTREE\\ROOT\\0", &info,
+                                    quiet ? 1 : 0, quiet ? &sound : nullptr,
                                     DeviceCreation::Complete, &creation, &device_);
   if (FAILED(hr)) {
     SetError(error, "vdd_create_failed:" + std::to_string(hr));
@@ -963,7 +1015,11 @@ bool VddDisplay::Create(const VirtualDisplaySettings& settings, bool for_privacy
   instance_ = std::move(creation.instance);
   // The privacy guard can activate an inactive target itself. A headless
   // capturer needs a source on the desktop before it can start duplication.
-  if (!arrived(instance_)) {
+  const bool attached = arrived(instance_);
+  // A newly enumerated monitor did not exist before SwDeviceCreate. Cover
+  // its removal and subsequent arrivals once the driver exposes the target.
+  if (quiet) SuppressVddMonitorSounds(instance_.c_str());
+  if (!attached) {
     SetError(error, "vdd_monitor_not_attached");
     Release(nullptr);
     return false;
@@ -988,7 +1044,8 @@ bool VddDisplay::Release(std::string* error) {
       // A fast replacement deactivates the IDD first. If DWM still has
       // the output open, give it the normal drain interval and try once
       // more, without imposing that delay on an already idle output.
-      if (result == CR_REMOVE_VETOED && IsPrivacyVddInstance(instance_.c_str())) {
+      if (result == CR_REMOVE_VETOED &&
+          (IsPrivacyVddInstance(instance_.c_str()) || !_wcsicmp(instance_.c_str(), kVddExtendedInstance))) {
         Sleep(500);
         result = CM_Request_Device_EjectW(node, &veto, veto_name, MAX_PATH, 0);
       }

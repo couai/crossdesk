@@ -63,6 +63,10 @@ inline std::optional<DisplayMatch> MatchControllerDisplay(
     const DisplayResolutionInfo &info, DisplayResolution target,
     DisplayMatchContext &display, float controller_scale, bool match_viewport,
     int viewport_scale, bool privacy_active) {
+  // An extension has its own output. Its requested size is already in
+  // host units, even when the default desktop uses a different DPI.
+  if (info.independent_resize && match_viewport && ValidVirtualFollowResolution(target))
+    return DisplayMatch{target, false, viewport_scale};
   if (viewport_scale && info.viewport_limit && ValidVirtualFollowResolution(target)) {
     // Xvfb cannot grow past its startup framebuffer. Fit both axes by
     // the same factor, so a large or portrait window keeps its aspect.
@@ -104,30 +108,25 @@ inline std::optional<DisplayMatch> MatchControllerDisplay(
       }
     }
   } else if (info.supports_virtual_follow) {
-    // Compare with the physical desktop even while the virtual output
-    // fills the stream. Comparing with the latter would undo the switch.
-    const bool mismatch = !SameDisplayAspect(display.physical_mode, target);
+    // Desktop controllers supply the actual video rectangle in pixels.
+    // A live VDD stays attached even when that size exists on the panel.
     const auto native = [&](DisplayResolution mode) {
       return std::find(info.modes.begin(), info.modes.end(), mode) != info.modes.end();
     };
-    if (match_viewport && info.virtual_follow && ValidVirtualFollowResolution(target)) {
-      // Keep the existing VDD for a resize, including sizes that are
-      // native to the inactive physical monitor. Do not unplug a shared
-      // privacy display by following a rejected resize with a fixed mode.
-      if (display.declined_virtual_mode == target) return std::nullopt;
-      display.declined_virtual_mode = {};
-      closest = target;
-      use_virtual = true;
+    if (match_viewport && ValidVirtualFollowResolution(target)) {
+      if (display.declined_virtual_mode == target) {
+        if (info.virtual_follow) return std::nullopt;
+      } else {
+        display.declined_virtual_mode = {};
+        return DisplayMatch{target, info.virtual_follow || !native(target), 0};
+      }
     } else if (native(target)) {
-      // Preserve DPI matching when it already fills the screen. This
-      // decision must be stable after the physical mode has changed.
+      // Screen matching without a measured window still accounts for DPI.
       if (!SameDisplayAspect(closest, target)) closest = target;
-    } else if (mismatch && ValidVirtualFollowResolution(target) &&
-               !(display.declined_virtual_mode == target)) {
-      closest = target;
-      use_virtual = true;
-    } else if (!mismatch && !SameDisplayAspect(closest, target) && native(display.physical_mode)) {
-      // Keep a matching physical mode if one already fits the controller.
+    } else if (!SameDisplayAspect(display.physical_mode, target)) {
+      if (ValidVirtualFollowResolution(target) && !(display.declined_virtual_mode == target))
+        return DisplayMatch{target, true, 0};
+    } else if (!SameDisplayAspect(closest, target) && native(display.physical_mode)) {
       closest = display.physical_mode;
     }
   }

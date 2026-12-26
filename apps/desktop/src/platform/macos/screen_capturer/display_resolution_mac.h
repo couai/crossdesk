@@ -56,6 +56,11 @@ inline bool ResolveMacResolutionDisplay(const DisplayInfo &display,
   // UUID then produces an "Invalid display" error in SkyLight on every poll.
   if (!id || CGDisplayIsOnline(id) != 1 || CGDisplayIsActive(id) != 1)
     return false;
+  if (MacHeadlessDisplay::IsExtension(id)) {
+    // WindowServer assigns a new UUID when the mode table is replaced.
+    key = "CrossDeskMac/Extended";
+    return true;
+  }
   CFUUIDRef uuid = CGDisplayCreateUUIDFromDisplayID(id);
   if (!uuid)
     return false;
@@ -214,9 +219,9 @@ QueryMacDisplayResolutions(const std::vector<DisplayInfo> &displays) {
     info.current = MacDisplayResolution(modes.current);
     info.pixel_size = MacDisplayPixelSize(modes.current);
     if (!ValidDisplayResolution(info.current)) {
-      // Newly registered headless displays can already be capturable
+      // Newly registered virtual displays can already be capturable
       // while CoreGraphics still withholds their mode list.
-      if (!MacHeadlessDisplay::NameFor(id)) continue;
+      if (!MacHeadlessDisplay::NameFor(id) && !MacHeadlessDisplay::IsExtension(id)) continue;
       const auto bounds = CGDisplayBounds(id);
       if (CGRectIsEmpty(bounds)) continue;
       info.current = {int(bounds.size.width), int(bounds.size.height)};
@@ -313,7 +318,7 @@ CaptureMacDisplayResolution(const std::vector<DisplayInfo> &displays,
   if (!original)
     return {};
   const bool headless = MacHeadlessDisplay::NameFor(id) != nullptr;
-  const bool temporary = MacHeadlessDisplay::IsPrivacyDisplay(id);
+  const bool temporary = MacHeadlessDisplay::IsPrivacyDisplay(id) || MacHeadlessDisplay::IsExtension(id);
   return [display, key, original, headless, temporary] {
     CGDirectDisplayID id = 0;
     std::string current_key;

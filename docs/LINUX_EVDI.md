@@ -1,6 +1,6 @@
 # 在当前 Linux X11 桌面使用 EVDI
 
-CrossDesk 可以把当前 X11 桌面临时切到 [EVDI](https://github.com/DisplayLink/evdi) 虚拟输出。已经打开的应用保留在同一个登录会话中。**切换后本机内置屏会暂时熄灭**，桌面环境可能重新排列窗口。只想使用实体屏已有分辨率时，可在被控端启动 CrossDesk 前设置 `CROSSDESK_EVDI=0`。
+CrossDesk 可以用 [EVDI](https://github.com/DisplayLink/evdi) 将当前 X11 桌面临时移到虚拟屏。将桌面移到虚拟屏时，**本机内置屏会暂时熄灭**，桌面环境可能重新排列窗口。已经打开的应用保留在同一个登录会话中。只想使用实体屏已有分辨率时，可在被控端启动 CrossDesk 前设置 `CROSSDESK_EVDI=0`。
 
 ## 准备被控端
 

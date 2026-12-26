@@ -325,6 +325,11 @@ class GuiRuntime : protected gui_detail::GuiState {
   void QueueDisplayResolutionChange(const std::string& id,
                                     PeerEventHandler* source,
                                     const DisplayResolutionChange& change);
+  bool CanCreateVirtualDisplay(const std::vector<DisplayResolutionInfo>& modes);
+  void QueueVirtualDisplay(const std::string& id, PeerEventHandler* source, uint32_t request);
+  void SendVirtualDisplayResult(const std::string& id, uint32_t request, int slot);
+  void PollVirtualDisplay();
+  void ReleaseVirtualDisplay();
   void HandleDisplayResolutionChanges();
   void RestoreHostDisplayResolutions(bool force = false);
   bool ApplyHostDisplayResolution(const DisplayResolutionChange& change,
@@ -404,7 +409,12 @@ class GuiRuntime : protected gui_detail::GuiState {
   bool EnsureMacAccessibilityPermission();
 #endif
 
+#ifdef _WIN32
+  WindowsPrivacyDisplay privacy_display_;
+  PrivacyController privacy_{[this] { return CreateWindowsPrivacyBackend(&privacy_display_); }};
+#else
   PrivacyController privacy_;
+#endif
   // Set before initializing callbacks; immutable for the process lifetime.
   bool unattended_host_ = false;
 #if defined(__linux__) && !defined(__OHOS__)
@@ -484,6 +494,8 @@ class GuiRuntime : protected gui_detail::GuiState {
   std::atomic<bool> frontend_auto_display_off_{false};
   std::atomic<bool> frontend_preparing_display_off_{false};
   std::optional<bool> local_display_off_pending_sent_;
+  uint64_t privacy_output_request_ = 0;
+  bool RequestHostPrivacyDisplay(const std::string& owner);
   // Accessed only by the serialized remote input worker.
   std::unordered_map<std::string, LockedMouseMotion> locked_mouse_motion_;
   std::shared_ptr<LocalHostChannel> local_host_;
@@ -571,6 +583,7 @@ class GuiRuntime : protected gui_detail::GuiState {
     uint64_t verify_until = 0;
     DisplayResolutionRestoration::Restore rollback;
     bool virtual_started = false;
+    bool extension_started = false;
 #endif
   };
 #if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
@@ -581,7 +594,11 @@ class GuiRuntime : protected gui_detail::GuiState {
   VddScaleOverride vdd_scale_override_;
   bool VerifyWindowsDisplayResolution(PendingDisplayResolution& command, RemoteAction& reply);
   bool PrepareVirtualFollow(PendingDisplayResolution& command);
-  bool StartVirtualFollow(const PendingDisplayResolution& command, const DisplayResolutionInfo& source);
+  void StartExtensionWorker(DisplayResolution target = {}, DisplayResolution previous = {});
+  void SyncPrivacyDisplay();
+  bool PreparePrivacyDisplay(const std::string& owner);
+  bool StartVirtualFollow(const std::string& owner, const DisplayResolutionInfo& source,
+                          const DisplayResolutionChange* follow);
   void PollVirtualFollow();
   void StopVirtualFollow();
   // The application thread owns the guard. Native queries on transport
@@ -589,10 +606,10 @@ class GuiRuntime : protected gui_detail::GuiState {
   struct VirtualFollow {
     // A shared resize can time out after isolation succeeds. Its request
     // may be rejected, but frames must wait for capture confirmation.
-    enum class Phase { inactive, starting, resizing, awaiting_frame, live, replacing, restoring };
+    enum class Phase { inactive, starting, resizing, awaiting_frame, live, restoring };
     std::atomic<Phase> phase{Phase::inactive};
     static bool WaitingForVdd(Phase current) {
-      return current == Phase::starting || current == Phase::resizing || current == Phase::replacing;
+      return current == Phase::starting || current == Phase::resizing;
     }
     bool Transitioning() const {
       const auto current = phase.load();
@@ -600,7 +617,7 @@ class GuiRuntime : protected gui_detail::GuiState {
     }
     WindowsPrivacyDisplayOff guard;
     std::optional<DisplayResolutionInfo> source;
-    std::optional<PendingDisplayResolution> replacement;
+    bool following = false;  // Keep the output after privacy only for an active window match.
     std::string owner;
     DisplayResolution target;
     uint32_t previous_frame = 0;
@@ -609,7 +626,7 @@ class GuiRuntime : protected gui_detail::GuiState {
   } virtual_follow_;
 #endif
 #if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
-  bool CanFollowDisplay(const std::string& owner, int slot);
+  bool CanFollowDisplay(const std::string& owner, int slot, bool allow_extension_view = false);
 #endif
 #if defined(__linux__) && !defined(__OHOS__)
   LinuxScaleOverride linux_scale_;
@@ -658,6 +675,37 @@ class GuiRuntime : protected gui_detail::GuiState {
   bool PollMacFollow();
   bool PrepareMacFollow(PendingDisplayResolution& command, bool& accepted);
 #endif
+  struct VirtualDisplayCommand {
+    std::string id;
+    uint64_t connection;
+    uint32_t request;
+  };
+  std::optional<VirtualDisplayCommand> queued_virtual_display_;  // display_resolution_commands_mutex_
+  // Device-thread state. The output belongs to the whole connected session.
+  struct ExtendedDesktop {
+    std::optional<VirtualDisplayCommand> pending;
+    uint64_t epoch = 0;
+    uint64_t deadline = 0;
+    uint64_t next_probe = 0;
+#ifdef __APPLE__
+    MacHeadlessDisplay display;
+    MacHeadlessDisplay replacement;
+    MacViewportHistory history;
+    uint64_t resize_deadline = 0;
+#elif defined(_WIN32)
+    std::shared_ptr<void> isolated_lease;
+    std::shared_ptr<void> pending_lease;
+    std::shared_ptr<void> handoff;
+    std::atomic<DisplayResolution> resize{};
+    bool resizing = false;
+    VddScaleOverride scale;
+    std::atomic<bool> cancelled{false};
+    std::atomic<bool> ready{false};
+    std::future<void> worker;
+#elif defined(__linux__) && !defined(__OHOS__)
+    EvdiDisplay display;
+#endif
+  } extension_;
   static constexpr size_t kMaxDisplayResolutionCommands = 32;
   std::mutex display_resolution_commands_mutex_;
   std::deque<PendingDisplayResolution> display_resolution_commands_;
@@ -674,9 +722,7 @@ class GuiRuntime : protected gui_detail::GuiState {
   uint64_t next_display_resolution_startup_ = 0;
   std::vector<DisplayResolutionInfo> last_display_resolutions_;
   uint64_t next_display_resolution_poll_ = 0;
-#if defined(_WIN32) || (defined(__linux__) && !defined(__OHOS__))
   std::atomic<bool> display_geometry_changed_{false};
-#endif
 #ifdef _WIN32
   bool resolution_used_privacy_display_ = false;
   std::map<std::string, MaximizedWindowRecovery> pending_window_recovery_;
