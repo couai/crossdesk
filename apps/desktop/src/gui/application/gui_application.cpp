@@ -3887,6 +3887,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     mac_permission_dialog_dismissed_ = false;
     mac_permission_dialog_requested_ = true;
     show_request_permission_window_ = true;
+    RefreshMacPermissionStatus(true);
     if (main->get_gallery_mode()) ShowMainWindow();
 #endif
   });
@@ -6454,7 +6455,10 @@ void GuiApplication::SyncPlatformDialogs() {
   ui_->main->set_portable_service_suppressed_notice_open(false);
 #endif
 #ifdef __APPLE__
-  RefreshMacPermissionStatus(false);
+  auto& main_window = ui_->main->window();
+  const bool dialog_visible = show_request_permission_window_ &&
+                              main_window.is_visible() && !main_window.is_minimized();
+  SyncMacPermissionStatus(dialog_visible ? main_window.appkit_view() : nullptr);
   const bool permissions_missing = !mac_screen_recording_permission_granted_ ||
                                    !mac_accessibility_permission_granted_;
   show_request_permission_window_ = !mac_permission_dialog_dismissed_ &&

@@ -52,6 +52,13 @@ PrivacyStatus PrivacyController::Snapshot() const {
 #endif
   return status;
 }
+#ifdef __APPLE__
+void PrivacyController::MacPermissionsChanged() {
+  std::lock_guard lock(mutex_);
+  last_capability_check_ = 0;
+  WakeLocked();
+}
+#endif
 bool PrivacyController::Requested() const {
   std::lock_guard lock(mutex_);
   return engaged_.load() || (automatic_enable_ && resume_after_unlock_);
@@ -92,6 +99,9 @@ void PrivacyController::RejectCommand(const std::string& reason) {
     SetState(status_.state, reason);
   } else {
     SetState(PrivacyState::failed, reason);
+#ifdef __APPLE__
+    wake_.notify_all();
+#endif
   }
 }
 void PrivacyController::Enable(bool block_input, bool wait_for_recovery) {
@@ -216,6 +226,9 @@ void PrivacyController::CaptureChanged(bool running) {
   std::lock_guard lock(mutex_);
   // Once capture was running or backend enable began, a stop remains a fault.
   const bool waiting_for_initial_capture = WaitingForCaptureLocked();
+#ifdef __APPLE__
+  if (running && !capture_running_) last_capability_check_ = 0;
+#endif
   capture_running_ = running;
   if (!running && !waiting_for_initial_capture &&
       !(preparing_display_off_ && status_.state == PrivacyState::starting))
@@ -252,9 +265,24 @@ void PrivacyController::Run(Factory factory) {
     bool black_screen = false;
     uint64_t isolated_since = 0;
     uint64_t activation_tick = 0;
+#ifdef __APPLE__
+    // A failed cover must become retryable even if neither permission changes.
+    const auto retry_pending = [this] {
+      return capture_running_ && status_.state == PrivacyState::failed;
+    };
+#endif
     while (!quit_) {
-      if (last_capability_check_ == 0 ||
-          (!engaged_.load() && Now() - last_capability_check_ >= 2000)) {
+#ifdef __APPLE__
+      // Keep a live cover's capabilities intact until recovery. Poll() still
+      // checks the input tap, and activation always queries the backend.
+      const bool check_capabilities = !engaged_.load() &&
+          (last_capability_check_ == 0 ||
+           (retry_pending() && Now() - last_capability_check_ >= 2000));
+#else
+      const bool check_capabilities = last_capability_check_ == 0 ||
+          (!engaged_.load() && Now() - last_capability_check_ >= 2000);
+#endif
+      if (check_capabilities) {
         last_capability_check_ = Now();
         const auto caps = query();
         if (quit_) break;
@@ -388,6 +416,16 @@ void PrivacyController::Run(Factory factory) {
             FailLocked("Privacy screen did not become ready");
         }
       }
+#ifdef __APPLE__
+      // No native input tap needs pumping while idle.
+      if (backend_ && !engaged_.load() && !disable_pending_ && !retry_pending()) {
+        wake_.wait(lock, [&] {
+          return quit_ || engaged_.load() || disable_pending_ || retry_pending() ||
+                 text_pending_ || last_capability_check_ == 0;
+        });
+        continue;
+      }
+#endif
       if (backend_) {
         const unsigned timeout = engaged_.load() || disable_pending_ ? 25 : 2000;
         lock.unlock();

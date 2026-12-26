@@ -1046,13 +1046,17 @@ void SessionDeviceManager::UpdateSpeakerCaptureOptions(const std::vector<std::st
 
 void SessionDeviceManager::UpdateInteractions(bool window_shortcut_in_progress,
                                               bool gallery_keyboard_active) {
-#if defined(__linux__) && !defined(__OHOS__)
+#if defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
   uint64_t newest_epoch;
   auto controllers = owner_.ConnectedControllers(&newest_epoch);
 #else
   auto controllers = owner_.ConnectedControllers();
 #endif
 #ifdef __APPLE__
+  if (newest_epoch > mac_permission_epoch_) {
+    mac_permission_epoch_ = newest_epoch;
+    owner_.RefreshMacPermissionStatus(true);
+  }
   mac_keyboard_source_.Refresh(!controllers.empty());
 #endif
   // The interactive frontend also captures audio for mirrored Windows sessions.
