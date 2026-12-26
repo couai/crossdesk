@@ -11,12 +11,14 @@
 #include <memory>
 #include <string>
 
+#include "../platform/common/input/local_shortcuts.h"
+
 namespace crossdesk {
 
 struct PrivacyScreenText {
   std::string unlock_hint = "To turn off the privacy screen, press";
   std::string locked_hint = "Privacy screen is on. Local unlocking is disabled.";
-  bool allow_local_unlock = true;
+  int unlock_shortcut = shortcuts::kDefaultPrivacyUnlock;  // Zero disables local unlock.
   bool black_screen = false;
   bool display_off = false;  // Selected when starting privacy; held until recovery.
 };
@@ -71,6 +73,7 @@ struct WindowsPrivacyDisplay {
   std::atomic<State> state{State::idle};
 };
 std::unique_ptr<PrivacyBackend> CreateWindowsPrivacyBackend(WindowsPrivacyDisplay* display = nullptr);
+bool IsWindowsPrivacyShortcutAvailable(int chord);
 bool IsWindowsPrivacyDesktopAvailable(bool display_off = false, bool* locked = nullptr);
 #endif
 #ifdef __APPLE__

@@ -163,7 +163,7 @@ Each connection opens its own control window. The first connection uses the defa
 | Fullscreen | By default, toggle the current session window with `Globe+F` on macOS or `Ctrl+Alt+F` on Windows and Linux, including in view-only mode. With the default Windows shortcut, Ctrl and Alt are forwarded normally and F is handled locally. |
 | Disconnect | Click **×** on the control bar to check or clear **Lock remote device**. Closing a regular session window uses that device’s saved choice without asking again. When locking is selected and available, CrossDesk disconnects as soon as the host reports that it is already locked or accepts the lock request. If the request fails or times out, the session stays connected so you can lock the device manually before disconnecting. |
 
-On Windows hosts, the taskbar touch keyboard works in privacy mode. Physical keyboard and mouse input stays blocked. Other apps on the host can also send simulated keystrokes. If local unlocking is allowed, a simulated `Ctrl+Alt+Shift+F12` can also turn off the privacy screen.
+On Windows hosts, the taskbar touch keyboard works in privacy mode. Physical keyboard and mouse input stays blocked. Other apps on the host can also send simulated keystrokes. If local unlocking is allowed, simulating the configured shortcut can also turn off the privacy screen.
 
 The desktop controller remembers **Privacy screen**, **Speaker**, **Fullscreen**, and **Lock remote device** choices for each device. Reconnecting restores audio and fullscreen in the main session window. The controller saves your privacy screen choice after the host confirms it. If you left it on, the controller requests it again once video arrives and the host reports support. View-only sessions and DeskHub previews skip this request. Turning privacy off in the toolbar still allows the host to enable it automatically on a new connection.
 
@@ -177,7 +177,9 @@ Open **☰ → Settings → Shortcuts** on the desktop. Use the switch beside ea
 
 Click a binding and press the new keys to change it. While recording, press `Esc` alone to cancel the edit or Backspace (`⌫` on Mac) to clear the binding. **Reset** restores all default bindings and switch states. **Cancel** discards unsaved changes.
 
-Use `F1–F12` alone or combine modifiers with a function key, letter, digit, Space, Enter, `Tab`, or `Esc`. Shortcuts use the controller's local keys and apply across sessions. Avoid shortcuts reserved by the operating system or needed by remote applications. The host's privacy screen recovery shortcut stays unchanged.
+Use `F1–F12` alone or combine modifiers with a function key, letter, digit, Space, Enter, `Tab`, or `Esc`. Shortcuts use local keys and apply across sessions. Avoid shortcuts reserved by the operating system or needed by remote applications.
+
+On the host computer, open **Settings → Shortcuts → Host → Disable privacy screen** to record and save a new shortcut. The default is `Ctrl+Alt+Shift+F12` on Windows and Linux X11, or `Control+Option+Shift+Esc` on macOS. The shortcut works only when **Allow privacy screen unlock while controlled** is on and the shortcut is assigned and enabled.
 
 **Physical keyboards and local shortcuts.** Click the remote picture and keep the session window in front. While capture is active, Windows, macOS with Accessibility permission, and HarmonyOS PCs with keyboard interception permission can intercept and forward standard F1–F12 keys, navigation keys, and shortcuts delivered to the app. If the top row on a Mac controls brightness or volume, hold Fn or Globe to send a standard function key. CrossDesk does not grab the keyboard on X11. On Wayland it receives only keys delivered to the window. Super and Alt+Tab may still act on the local Linux desktop.
 

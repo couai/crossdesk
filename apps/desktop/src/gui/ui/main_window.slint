@@ -4224,6 +4224,7 @@ export component MainWindow inherits Window {
                 height: max(0px, parent.height - self.y - 66px - settings-dialog.error-space);
                 gutter: settings-dialog.scrollbar-gutter;
                 session-title: UiStrings.remote-desktop;
+                privacy-available: root.privacy-setting-available;
                 bindings: root.shortcut-bindings;
                 recording: root.recording-shortcut;
                 edit(i) => {

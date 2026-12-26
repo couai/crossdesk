@@ -1755,6 +1755,7 @@ inline constexpr const char* kSlintLiterals[] = {
   "上一个显示器标签",
   "下一个显示器标签",
   "隐藏或恢复窗口",
+  "关闭隐私屏",
 };
 }  // namespace detail
 

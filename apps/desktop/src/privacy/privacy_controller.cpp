@@ -72,7 +72,7 @@ bool PrivacyController::PreparingDisplayOff() const {
 void PrivacyController::SetText(const PrivacyScreenText& text) {
   std::lock_guard lock(mutex_);
   if (text_.unlock_hint == text.unlock_hint && text_.locked_hint == text.locked_hint &&
-      text_.allow_local_unlock == text.allow_local_unlock &&
+      text_.unlock_shortcut == text.unlock_shortcut &&
       text_.black_screen == text.black_screen && text_.display_off == text.display_off) return;
   if (text_.display_off != text.display_off && !engaged_.load()) last_capability_check_ = 0;
   text_ = text;
@@ -386,7 +386,7 @@ void PrivacyController::Run(Factory factory) {
       lock.lock();
       if (quit_) break;
       if (monitoring && engaged_.load() && !disable_pending_) {
-        if (health.emergency_exit && text_.allow_local_unlock) {
+        if (health.emergency_exit && text_.unlock_shortcut) {
           ++status_.local_unlock_revision;
           automatic_enable_ = false;
           resume_after_unlock_ = false;

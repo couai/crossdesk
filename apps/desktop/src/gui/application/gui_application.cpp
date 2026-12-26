@@ -10434,6 +10434,18 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
 #endif
   auto& main = ui_->Window(gallery_window);
   main->set_settings_save_error("");
+#ifdef _WIN32
+  const int unlock = ui_->shortcut_drafts[gallery_window].Active()[shortcuts::PrivacyUnlock];
+  if (unlock && main->get_privacy_local_unlock_allowed() &&
+      (!config_center_->IsPrivacyLocalUnlockAllowed() ||
+       unlock != config_center_->LocalShortcuts()[shortcuts::PrivacyUnlock]) &&
+      !IsWindowsPrivacyShortcutAvailable(unlock)) {
+    main->set_settings_tab(2);
+    main->set_settings_save_error(UiText(shortcuts::Label(unlock) + "  " +
+        localization::Literal("已有相同组合的快捷键", localization_language_index_)));
+    return false;
+  }
+#endif
   const bool ip_only = main->get_ip_only_draft();
   const bool saved_ip_only = config_center_->IsIpDirectOnly();
   const bool change_ip_only = ip_only != saved_ip_only;
