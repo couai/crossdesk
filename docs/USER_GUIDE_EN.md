@@ -163,6 +163,8 @@ Each connection opens its own control window. The first connection uses the defa
 | Fullscreen | By default, toggle the current session window with `Globe+F` on macOS or `Ctrl+Alt+F` on Windows and Linux, including in view-only mode. With the default Windows shortcut, Ctrl and Alt are forwarded normally and F is handled locally. |
 | Disconnect | Click **×** on the control bar to check or clear **Lock remote device**. Closing a regular session window uses that device’s saved choice without asking again. When locking is selected and available, CrossDesk disconnects as soon as the host reports that it is already locked or accepts the lock request. If the request fails or times out, the session stays connected so you can lock the device manually before disconnecting. |
 
+On Windows hosts, the taskbar touch keyboard works in privacy mode. Physical keyboard and mouse input stays blocked. Other apps on the host can also send simulated keystrokes. If local unlocking is allowed, a simulated `Ctrl+Alt+Shift+F12` can also turn off the privacy screen.
+
 The desktop controller remembers **Privacy screen**, **Speaker**, **Fullscreen**, and **Lock remote device** choices for each device. Reconnecting restores audio and fullscreen in the main session window. The controller saves your privacy screen choice after the host confirms it. If you left it on, the controller requests it again once video arrives and the host reports support. View-only sessions and DeskHub previews skip this request. Turning privacy off in the toolbar still allows the host to enable it automatically on a new connection.
 
 **Customize local shortcuts**
