@@ -263,6 +263,7 @@ private:
   ScreenSharingPower screen_sharing_power_;
 #ifdef __APPLE__
   MacHeadlessDisplay headless_display_;
+  uint64_t mac_permission_epoch_ = 0;
   MacKeyboardInputSource mac_keyboard_source_;
   std::shared_ptr<MacWindowKeyMonitor> window_key_monitor_;
   void MonitorMacWindowKeys();

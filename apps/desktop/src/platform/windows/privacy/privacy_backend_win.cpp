@@ -29,7 +29,6 @@ namespace {
 
 constexpr wchar_t kClassName[] = L"CrossDesk.PrivacyWindow";
 constexpr UINT kEmergency = WM_APP + 71;
-constexpr int kHotkeyId = 0x4353;
 
 std::string Error(const char* operation, DWORD code = GetLastError()) {
   const std::string result = std::string(operation) +
@@ -37,6 +36,13 @@ std::string Error(const char* operation, DWORD code = GetLastError()) {
                              ")";
   LOG_ERROR("Privacy: {}", result);
   return result;
+}
+
+bool RegisterUnlockShortcut(HWND window, int chord) {
+  const UINT mods = MOD_NOREPEAT | ((chord & shortcuts::kCtrl) ? MOD_CONTROL : 0) |
+      ((chord & shortcuts::kAlt) ? MOD_ALT : 0) | ((chord & shortcuts::kShift) ? MOD_SHIFT : 0) |
+      ((chord & shortcuts::kMeta) ? MOD_WIN : 0);
+  return RegisterHotKey(window, chord, mods, chord & shortcuts::kKeyMask) != FALSE;
 }
 
 bool DesktopName(HDESK desktop, wchar_t (&name)[256]) {
@@ -128,15 +134,9 @@ class WindowsPrivacyBackend final : public PrivacyBackend {
     }
     if (!Initialize(error)) return false;
     emergency_ = false;
-    allow_local_unlock_ = text.allow_local_unlock;
     health_error_.clear();
-    if (!RegisterHotKey(sink_, kHotkeyId,
-                        MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT,
-                        VK_F12)) {
-      error = Error("RegisterHotKey Ctrl+Alt+Shift+F12");
-      return false;
-    }
-    hotkey_ = true;
+    if (!SetUnlockShortcut(text.unlock_shortcut, error)) return false;
+    active_ = true;
     if (!text.display_off) {
       WaitForHostCursor();
       if (!cursor_guard_.Start(error)) return false;
@@ -155,8 +155,10 @@ class WindowsPrivacyBackend final : public PrivacyBackend {
   }
 
   void UpdateText(const PrivacyScreenText& text) override {
-    allow_local_unlock_ = text.allow_local_unlock;
-    band_guard_.UpdateCoverStyle(text);
+    if (!active_) return;
+    std::string error;
+    if (SetUnlockShortcut(text.unlock_shortcut, error))
+      band_guard_.UpdateCoverStyle(text);
   }
   void Recover() override {
     display_off_.Stop();
@@ -171,13 +173,9 @@ class WindowsPrivacyBackend final : public PrivacyBackend {
     if (band_guard_.stopped()) windows_.clear();
     input_guard_.Stop();
     block_input_ = false;
-    if (hotkey_) {
-      if (UnregisterHotKey(sink_, kHotkeyId) ||
-          GetLastError() == ERROR_HOTKEY_NOT_REGISTERED)
-        hotkey_ = false;
-      else
-        Error("UnregisterHotKey");
-    }
+    active_ = false;
+    std::string hotkey_error;
+    SetUnlockShortcut(0, hotkey_error);
     // The sink lives across sessions. Do not let an already-posted emergency
     // command from a closed session cancel a subsequent connection.
     if (sink_) {
@@ -205,7 +203,7 @@ class WindowsPrivacyBackend final : public PrivacyBackend {
 
   bool IsRecovered() const override {
     return !RecoveryPending() && band_guard_.stopped() && windows_.empty() &&
-           input_guard_.stopped() && !hotkey_ &&
+           input_guard_.stopped() && !unlock_shortcut_ &&
            cursor_guard_.stopped();
   }
 
@@ -270,6 +268,27 @@ class WindowsPrivacyBackend final : public PrivacyBackend {
   }
 
  private:
+  bool SetUnlockShortcut(int chord, std::string& error) {
+    if (chord == unlock_shortcut_) return true;
+    // Use the chord itself as the ID so queued messages from old bindings
+    // are ignored. Reserve the new chord before giving up local recovery.
+    if (chord && !RegisterUnlockShortcut(sink_, chord)) {
+      const auto code = GetLastError();
+      error = Error(("RegisterHotKey " + shortcuts::Label(chord)).c_str(), code);
+      return false;
+    }
+    if (unlock_shortcut_ && !UnregisterHotKey(sink_, unlock_shortcut_) &&
+        GetLastError() != ERROR_HOTKEY_NOT_REGISTERED) {
+      error = Error("UnregisterHotKey");
+      if (chord) UnregisterHotKey(sink_, chord);
+      return false;
+    }
+    unlock_shortcut_ = chord;
+    input_guard_.SetUnlockShortcut(chord);
+    emergency_ = false;
+    return true;
+  }
+
   bool PumpMessage() {
     MSG message{};
     if (!PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) return false;
@@ -468,7 +487,8 @@ class WindowsPrivacyBackend final : public PrivacyBackend {
     auto self = reinterpret_cast<WindowsPrivacyBackend*>(
         GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     if (msg == WM_HOTKEY || msg == kEmergency) {
-      if (self && hwnd == self->sink_ && self->allow_local_unlock_)
+      if (self && hwnd == self->sink_ && self->active_ && self->unlock_shortcut_ &&
+          wp == static_cast<WPARAM>(self->unlock_shortcut_))
         self->emergency_ = true;
       return 0;
     }
@@ -498,8 +518,8 @@ class WindowsPrivacyBackend final : public PrivacyBackend {
   PrivacyBandGuard band_guard_;
   std::unique_ptr<ScopedWindowsPhysicalCoordinates> dpi_scope_;
   bool registered_ = false;
-  bool hotkey_ = false;
-  bool allow_local_unlock_ = true;
+  bool active_ = false;
+  int unlock_shortcut_ = 0;
   bool emergency_ = false;
   bool layout_changed_ = false;
   bool topology_pending_ = false;
@@ -547,6 +567,12 @@ bool CheckPrivacyDesktop(PrivacyDesktopUse use, bool* locked) {
 }
 
 }  // namespace
+
+bool IsWindowsPrivacyShortcutAvailable(int chord) {
+  // Probe on the UI thread. Only the privacy worker owns a lasting registration.
+  if (!RegisterUnlockShortcut(nullptr, chord)) return false;
+  return UnregisterHotKey(nullptr, chord) != FALSE;
+}
 
 bool IsWindowsPrivacyDesktopAvailable(bool display_off, bool* locked) {
   return CheckPrivacyDesktop(display_off ? PrivacyDesktopUse::start_isolation

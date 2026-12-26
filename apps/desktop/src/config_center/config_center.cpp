@@ -402,16 +402,19 @@ int ConfigCenter::Load(LoadMode mode) {
       shortcut(shortcuts::ReleaseGallery, "shortcut_release_gallery"),
       shortcut(shortcuts::PreviousTab, "shortcut_previous_tab"),
       shortcut(shortcuts::NextTab, "shortcut_next_tab"),
-      shortcut(shortcuts::ToggleWindow, "shortcut_toggle_window")};
+      shortcut(shortcuts::ToggleWindow, "shortcut_toggle_window"),
+      shortcut(shortcuts::PrivacyUnlock, "shortcut_privacy_unlock")};
   const long disabled = ini_->GetLongValue(section_, "shortcut_disabled_mask", 0);
   local_shortcuts_.disabled = disabled > 0 ? disabled : 0;
   // Preserve existing custom shortcuts if an older profile already uses the new default.
+  for (auto action : {shortcuts::ToggleWindow, shortcuts::PrivacyUnlock}) {
+    const auto active = LocalShortcuts();
+    for (int i = 0; i < action; ++i)
+      if (active[action] && active[i] == active[action]) local_shortcuts_.disabled.set(action);
+  }
   if (shortcuts::Conflict(LocalShortcuts())) {
-    local_shortcuts_.disabled.set(shortcuts::ToggleWindow);
-    if (shortcuts::Conflict(LocalShortcuts())) {
-      local_shortcuts_.bindings = shortcuts::kDefaults;
-      local_shortcuts_.disabled = disabled > 0 ? disabled : 0;
-    }
+    local_shortcuts_.bindings = shortcuts::kDefaults;
+    local_shortcuts_.disabled = disabled > 0 ? disabled : 0;
   }
 #ifdef _WIN32
   global_keyboard_hook_.store(ini_->GetBoolValue(section_, "global_keyboard_hook", true));
@@ -1384,6 +1387,7 @@ int ConfigCenter::SetLocalShortcuts(const shortcuts::Settings& settings) {
                    {"shortcut_previous_tab", std::to_string(values[shortcuts::PreviousTab])},
                    {"shortcut_next_tab", std::to_string(values[shortcuts::NextTab])},
                    {"shortcut_toggle_window", std::to_string(values[shortcuts::ToggleWindow])},
+                   {"shortcut_privacy_unlock", std::to_string(values[shortcuts::PrivacyUnlock])},
                    {"shortcut_disabled_mask", std::to_string(settings.disabled.to_ulong())}}) != 0)
     return -1;
   local_shortcuts_ = settings;

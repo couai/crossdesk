@@ -3290,8 +3290,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     }
   });
   main->window().on_close_requested([this, main] {
-    // Closing DeskHub disconnects its remote sessions. The connection window
-    // still minimizes to the tray without terminating the application.
+    // Only sessions exclusive to DeskHub end when its window closes.
     if (main->get_gallery_mode()) CloseGalleryWindow();
     else MinimizeMainWindowToTray();
     return slint::CloseRequestResponse::HideWindow;
@@ -3887,6 +3886,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     mac_permission_dialog_dismissed_ = false;
     mac_permission_dialog_requested_ = true;
     show_request_permission_window_ = true;
+    RefreshMacPermissionStatus(true);
     if (main->get_gallery_mode()) ShowMainWindow();
 #endif
   });
@@ -4427,6 +4427,7 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
     if (!props->connection_established_) {
       return;
     }
+    props->resume_audio_after_wall_ = false;
     if (props->audio_capture_button_pressed_)
       MuteRemoteAudio(props);
     else
@@ -6454,7 +6455,10 @@ void GuiApplication::SyncPlatformDialogs() {
   ui_->main->set_portable_service_suppressed_notice_open(false);
 #endif
 #ifdef __APPLE__
-  RefreshMacPermissionStatus(false);
+  auto& main_window = ui_->main->window();
+  const bool dialog_visible = show_request_permission_window_ &&
+                              main_window.is_visible() && !main_window.is_minimized();
+  SyncMacPermissionStatus(dialog_visible ? main_window.appkit_view() : nullptr);
   const bool permissions_missing = !mac_screen_recording_permission_granted_ ||
                                    !mac_accessibility_permission_granted_;
   show_request_permission_window_ = !mac_permission_dialog_dismissed_ &&
@@ -7294,9 +7298,8 @@ void GuiApplication::SyncStreamRecovery(StreamView& view) {
 void GuiApplication::InitializeStreamWindow(StreamView& view) {
   auto& stream = view.window;
   ui_theme::Apply(stream, config_center_->GetThemePreference());
-  // A DeskHub preview starts without input. Opening its control window
-  // promotes it to interactive use unless the user chose view-only mode.
-  if (view.session->wall_managed_ && !view.session->view_only_) {
+  // DeskHub may already have closed since this preview's window was requested.
+  if (!view.session->view_only_) {
     view.session->control_mouse_ = true;
     view.session->enable_mouse_control_ = true;
     if (ui_->gallery_control_id == view.session->remote_id_)
@@ -10431,6 +10434,18 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
 #endif
   auto& main = ui_->Window(gallery_window);
   main->set_settings_save_error("");
+#ifdef _WIN32
+  const int unlock = ui_->shortcut_drafts[gallery_window].Active()[shortcuts::PrivacyUnlock];
+  if (unlock && main->get_privacy_local_unlock_allowed() &&
+      (!config_center_->IsPrivacyLocalUnlockAllowed() ||
+       unlock != config_center_->LocalShortcuts()[shortcuts::PrivacyUnlock]) &&
+      !IsWindowsPrivacyShortcutAvailable(unlock)) {
+    main->set_settings_tab(2);
+    main->set_settings_save_error(UiText(shortcuts::Label(unlock) + "  " +
+        localization::Literal("已有相同组合的快捷键", localization_language_index_)));
+    return false;
+  }
+#endif
   const bool ip_only = main->get_ip_only_draft();
   const bool saved_ip_only = config_center_->IsIpDirectOnly();
   const bool change_ip_only = ip_only != saved_ip_only;
@@ -11081,9 +11096,13 @@ void GuiApplication::DisconnectSession(const std::string& id) {
     ui_->gallery_auth_id.clear();
     show_connection_status_window_ = false;
   }
-  if (!props) {
-    return;
-  }
+  if (!props) return;
+  RemoveRemoteSession(props);
+  if (connection_dialog_target_ == remote_id) connection_dialog_target_.clear();
+}
+
+void GuiApplication::RemoveRemoteSession(const std::shared_ptr<RemoteSession>& props) {
+  const auto& remote_id = props->remote_id_;
   if (controlled_remote_id_ == remote_id || ui_->gallery_control_id == remote_id)
     ReleaseControl();
   else if (!gallery_group_control_id_.empty())
@@ -11095,7 +11114,6 @@ void GuiApplication::DisconnectSession(const std::string& id) {
     std::unique_lock lock(remote_sessions_mutex_);
     remote_sessions_.erase(remote_id);
   }
-  if (connection_dialog_target_ == remote_id) connection_dialog_target_.clear();
 }
 
 void GuiApplication::ResetPointerMotion() {
@@ -12009,7 +12027,11 @@ void GuiApplication::ShowGalleryWindow() {
       for (const auto& [_, props] : remote_sessions_)
         if (props && !props->closing_) sessions.push_back(props);
     }
-    for (const auto& props : sessions) MuteRemoteAudio(props);
+    for (const auto& props : sessions) {
+      props->resume_audio_after_wall_ =
+          props->stream_window_open_ && props->audio_capture_button_pressed_;
+      MuteRemoteAudio(props);
+    }
     // The original monitor may have disappeared while DeskHub was hidden.
     if (!ui_->gallery_shown || (!ui_->gallery_window.wall_maximized &&
                                 !ui_->gallery_window.wall_fullscreen)) {
@@ -12042,26 +12064,29 @@ void GuiApplication::CloseGalleryWindow() {
     ui_->wall->invoke_lan_cancel_connect();
     ui_->wall->set_lan_open(false);
   }
-  ReleaseControl();
-  // Snapshot all receivers, not just the current wall page/group. Include
-  // requests without a live session so no queued work can reconnect on close.
-  std::set<std::string> disconnect_ids;
+  if (!ui_->gallery_control_id.empty()) ReleaseControl();
+  // A foreground reconnect or presence probe may target the same device as a
+  // wall request. Cancel wall work by origin, never by its device ID alone.
+  ui_->batch_operations.clear();
+  const auto background = [](const auto& entry) { return entry.second.mode.background; };
+  std::erase_if(pending_reconnects_, background);
+  std::erase_if(reconnect_errors_, background);
+  std::vector<std::shared_ptr<RemoteSession>> wall_only;
   {
     std::shared_lock lock(remote_sessions_mutex_);
-    for (const auto& [id, _] : remote_sessions_) disconnect_ids.insert(id);
+    for (const auto& [_, props] : remote_sessions_) {
+      if (!props->stream_window_open_) {
+        wall_only.push_back(props);
+        continue;
+      }
+      // Minimized windows still own their session. Drop preview limits before
+      // SyncGallery computes the next subscription for the independent window.
+      if (props->wall_managed_.exchange(false)) props->preview_needs_sync_ = true;
+      if (std::exchange(props->resume_audio_after_wall_, false) && !props->closing_)
+        props->audio_capture_button_pressed_ = true;
+    }
   }
-  for (const auto& [id, _] : pending_reconnects_) disconnect_ids.insert(id);
-  for (const auto& operation : ui_->batch_operations)
-    disconnect_ids.insert(operation.id);
-  {
-    std::lock_guard lock(pending_presence_probe_mutex_);
-    if (!pending_presence_remote_id_.empty())
-      disconnect_ids.insert(pending_presence_remote_id_);
-  }
-  // Reuse explicit disconnect: cancel retries, release input/media resources,
-  // and queue peer teardown without waiting for the transport on the UI thread.
-  for (const auto& id : disconnect_ids) DisconnectSession(id);
-  need_to_rejoin_ = false;
+  for (const auto& props : wall_only) RemoveRemoteSession(props);
   ui_->wall->invoke_reset_gallery_transient();
   ui_->wall->set_alias_open(false);
   ui_->wall->set_rename_group_open(false);
@@ -12074,7 +12099,7 @@ void GuiApplication::CloseGalleryWindow() {
   ResetSettingsUi(true);
   ui_->gallery_requested_auth.clear();
   ui_->gallery_auth_id.clear();
-  show_connection_status_window_ = false;
+  // The same dialog also handles pending connections from the main window.
   SyncConnectionDialog();
   SyncWindowGeometry(true);
   ui_->gallery_transition.Cancel();
@@ -12654,6 +12679,7 @@ void GuiApplication::GalleryAction(const std::string& action,
         if (auto props = FindRemoteSession(id);
             props && !props->closing_ &&
             props->connection_status_ == MiniRtcConnectionConnected) {
+          props->resume_audio_after_wall_ = false;
           if (action == "mute") {
             MuteRemoteAudio(props);
           } else {

@@ -270,8 +270,9 @@ void GuiRuntime::HandlePendingRejoins() {
     // report its result even when this device is absent from the presence
     // cache (for example, a newly added DeskHub device). A failed presence
     // probe has no auth callback and would leave the prompt validating forever.
+    // A shared viewer still needs its stream window if Join replaces the peer.
     ConnectTo(props->remote_id_, props->remote_password_, props->remember_password_, true,
-              {props->wall_managed_.load(), props->view_only_.load(), false,
+              {!props->stream_window_open_, props->view_only_.load(), false,
                props->recovery_from_});
   }
 }
@@ -1089,6 +1090,7 @@ int GuiRuntime::ConnectTo(const std::string& remote_id, const char* password,
         stale->history_password_revision_ == thumbnail_->PasswordRevision(remote_id);
     if (auth.retry_after > 0 || reopen_prompt) {
       if (interactive) {
+        stale->stream_window_open_ = true;
         connection_dialog_target_ = remote_id;
         show_connection_status_window_ = true;
       }

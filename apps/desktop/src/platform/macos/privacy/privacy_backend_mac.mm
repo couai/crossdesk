@@ -7,6 +7,7 @@
 #include <chrono>
 #include <deque>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <mach/mach_time.h>
@@ -32,6 +33,7 @@
 @end
 
 namespace crossdesk {
+extern std::map<int, int> vkCodeToCGKeyCode;
 namespace {
 using Clock = std::chrono::steady_clock;
 constexpr auto kFilterTimeout = std::chrono::seconds(3);
@@ -143,9 +145,8 @@ void SyncPrivacyDisplays(WindowState& state, NSArray<NSScreen*>* screens) {
       continue;
     }
     const auto& text = state.text;
-    NSView* content = CreateMacPrivacyCoverView(NSMakeRect(0, 0, frame.size.width, frame.size.height),
-        [NSString stringWithUTF8String:(text.allow_local_unlock ? text.unlock_hint : text.locked_hint).c_str()],
-        text.allow_local_unlock, text.black_screen);
+    NSView* content = CreateMacPrivacyCoverView(
+        NSMakeRect(0, 0, frame.size.width, frame.size.height), text);
     if (!content) {
       state.failure = "Could not load the CrossDesk privacy screen logo";
       return;
@@ -329,7 +330,7 @@ class MacPrivacyBackend final : public PrivacyBackend {
     const auto caps = QueryForMode(text.display_off);
     if (!caps.overlay) { error = caps.reason; return false; }
     block_input_ = block_input;
-    allow_local_unlock_ = text.allow_local_unlock;
+    unlock_shortcut_ = text.unlock_shortcut;
     emergency_ = false;
     tap_failed_ = false;
     CGEventMask mask = CGEventMaskBit(kCGEventKeyDown) | CGEventMaskBit(kCGEventKeyUp) |
@@ -372,15 +373,13 @@ class MacPrivacyBackend final : public PrivacyBackend {
     return true;
   }
   void UpdateText(const PrivacyScreenText& text) override {
-    allow_local_unlock_ = text.allow_local_unlock;
+    unlock_shortcut_ = text.unlock_shortcut;
     auto state = state_;
     OnMain([state, text] {
       std::lock_guard lock(state->mutex);
       state->text = text;
       for (const auto& monitor : state->monitors) {
-        if (!UpdateMacPrivacyCoverView(monitor.cover.contentView,
-            [NSString stringWithUTF8String:(text.allow_local_unlock ? text.unlock_hint : text.locked_hint).c_str()],
-            text.allow_local_unlock, text.black_screen)) {
+        if (!UpdateMacPrivacyCoverView(monitor.cover.contentView, text)) {
           state->failure = "Could not load the CrossDesk privacy screen logo";
           break;
         }
@@ -530,12 +529,18 @@ class MacPrivacyBackend final : public PrivacyBackend {
     if (!event) return event;
     if (CGEventGetIntegerValueField(event, kCGEventSourceUserData) == kCrossDeskInjectedEvent &&
         CGEventGetIntegerValueField(event, kCGEventSourceUnixProcessID) == getpid()) return event;
-    const auto flags = CGEventGetFlags(event);
-    const auto chord = kCGEventFlagMaskControl | kCGEventFlagMaskAlternate | kCGEventFlagMaskShift;
-    if (self->allow_local_unlock_ && type == kCGEventKeyDown && (flags & chord) == chord &&
-        CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode) == 53) {
-      self->emergency_ = true;
-      return nullptr;
+    const int chord = self->unlock_shortcut_;
+    if (chord && type == kCGEventKeyDown) {
+      const auto flags = CGEventGetFlags(event);
+      const int mods = shortcuts::Modifiers(flags & kCGEventFlagMaskControl,
+          flags & kCGEventFlagMaskAlternate, flags & kCGEventFlagMaskShift,
+          flags & kCGEventFlagMaskCommand);
+      const auto key = vkCodeToCGKeyCode.find(chord & shortcuts::kKeyMask);
+      if (mods == (chord & ~shortcuts::kKeyMask) && key != vkCodeToCGKeyCode.end() &&
+          CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode) == key->second) {
+        self->emergency_ = true;
+        return nullptr;
+      }
     }
     return self->block_input_ ? nullptr : event;
   }
@@ -548,7 +553,7 @@ class MacPrivacyBackend final : public PrivacyBackend {
   CFMachPortRef tap_ = nullptr;
   CFRunLoopSourceRef tap_source_ = nullptr;
   bool block_input_ = false;
-  bool allow_local_unlock_ = true;
+  int unlock_shortcut_ = 0;
   bool emergency_ = false;
   bool tap_failed_ = false;
 };

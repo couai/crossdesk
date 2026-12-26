@@ -391,6 +391,8 @@ class GuiRuntime : protected gui_detail::GuiState {
 #endif
 
 #ifdef __APPLE__
+  struct MacPermissionNotifications;
+  std::shared_ptr<MacPermissionNotifications> mac_permission_notifications_;
   void StartMacPermissionMigration(bool retry);
   std::future<MacPermissionMigrationResult> mac_permission_migration_task_;
   bool mac_permission_migration_failed_ = false;
@@ -404,6 +406,7 @@ class GuiRuntime : protected gui_detail::GuiState {
   bool CheckAccessibilityPermission();
   void OpenScreenRecordingPreferences();
   void OpenAccessibilityPreferences();
+  void SyncMacPermissionStatus(void* dialog_view);
   void RefreshMacPermissionStatus(bool force);
   bool EnsureMacScreenRecordingPermission();
   bool EnsureMacAccessibilityPermission();

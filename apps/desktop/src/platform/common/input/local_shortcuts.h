@@ -17,7 +17,7 @@ namespace crossdesk::shortcuts {
 // These indices also identify bits in the saved shortcut_disabled_mask.
 enum Action {
   Fullscreen = 0, ExitGame = 1, ReleaseGallery = 2, PreviousTab = 3, NextTab = 4,
-  ToggleWindow = 5, Count
+  ToggleWindow = 5, PrivacyUnlock = 6, Count
 };
 #ifdef __OHOS__
 // Harmony PC does not provide a background shortcut registration here.
@@ -31,9 +31,11 @@ inline constexpr int kCtrl = 1 << 8, kAlt = 1 << 9, kShift = 1 << 10,
                      kMeta = 1 << 11, kGlobe = 1 << 12;
 inline constexpr int kKeyMask = 0xff;
 #ifdef __APPLE__
+inline constexpr int kDefaultPrivacyUnlock = kCtrl | kAlt | kShift | 0x1B;
 inline constexpr int kDefaultFullscreen = kGlobe | 'F';
 inline constexpr int kPrimary = kMeta;
 #else
+inline constexpr int kDefaultPrivacyUnlock = kCtrl | kAlt | kShift | 0x7B;
 #if defined(_WIN32) || (defined(__linux__) && !defined(__OHOS__))
 inline constexpr int kDefaultFullscreen = kCtrl | kAlt | 'F';
 #else
@@ -43,7 +45,7 @@ inline constexpr int kPrimary = kCtrl;
 #endif
 inline constexpr Bindings kDefaults{
     kDefaultFullscreen, kCtrl | kAlt | 0x0D, kPrimary | kShift | 0x1B,
-    kCtrl | kShift | 0x09, kCtrl | 0x09, kCtrl | kAlt | 'H'};
+    kCtrl | kShift | 0x09, kCtrl | 0x09, kCtrl | kAlt | 'H', kDefaultPrivacyUnlock};
 
 struct Settings {
   Bindings bindings = kDefaults;
