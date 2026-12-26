@@ -140,7 +140,7 @@ The grid, thumbnails and enlarged read-only view show each computer’s pointer.
 
 DeskHub connections are muted by default. Enable sound with **Select → More → Unmute**. The bottom **Network** button shows direct / relay mode, encryption, receive/send rates, video latency, packet loss, resolution, and frame rate for all connected devices. For the full single-session toolbar, including display switching and privacy screens, click a connected device under **Recent Connections** in the main window to open its separate session window.
 
-**Closing DeskHub disconnects all remote devices and closes session windows sharing those connections; minimizing it keeps connections open.** The disconnect scope includes all groups and pages, regardless of selection. See the [DeskHub guide](deskhub.md) (Chinese) for further controls, preview behavior, and compatibility details.
+**When you close DeskHub, separate remote control windows stay connected, even when minimized.** Devices viewed only in DeskHub disconnect across all groups and pages, regardless of selection. Minimize DeskHub to keep all connections open. See the [DeskHub guide](deskhub.md) (Chinese) for further controls, preview behavior, and compatibility details.
 
 <a id="session"></a>
 

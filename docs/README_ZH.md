@@ -194,7 +194,7 @@ cd crossdesk
   <img src="images/desktop-deskhub-zh.png" width="960" alt="DeskHub 桌面墙：六台设备的远程画面与管理工具栏" />
 </p>
 
-群控会向所有已连接设备发送输入；关闭桌面墙会断开全部远程连接。操作范围与详细用法见 [桌面墙使用指南](USER_GUIDE.md#deskhub)。
+群控会向所有已连接设备发送输入。关闭桌面墙时，独立远控窗口保持连接，仅在桌面墙中使用的设备会断开。操作范围与详细用法见 [桌面墙使用指南](USER_GUIDE.md#deskhub)。
 
 <a id="双栏文件传输"></a>
 
