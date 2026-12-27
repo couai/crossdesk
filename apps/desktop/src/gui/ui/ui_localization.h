@@ -225,6 +225,7 @@ inline int ApplyMainWindowStrings(
   strings.set_auto_install_updates(Text(localization::auto_install_updates[language]));
   strings.set_auto_install_updates_hint(Text(localization::auto_install_updates_hint[language]));
   strings.set_save_remote_previews(Text(localization::save_remote_previews[language]));
+  strings.set_confirm_file_transfer_close(Text(localization::Literal("关闭独立文件传输窗口前确认", language)));
   strings.set_unknown_platform(Text(localization::unknown_platform[language]));
   strings.set_privacy_local_unlock(Text(localization::privacy_local_unlock[language]));
   strings.set_auto_virtual_display(Text(localization::auto_virtual_display[language]));
@@ -394,6 +395,10 @@ inline int ApplyStreamWindowStrings(
       std::vector{Text(localization::Literal("主控端光标", language)),
                   Text(localization::Literal("被控端光标", language)),
                   Text(localization::Literal("隐藏光标", language))}));
+  strings.set_cursor_mode_notices(std::make_shared<slint::VectorModel<slint::SharedString>>(
+      std::vector{Text(localization::Literal("使用主控端光标", language)),
+                  Text(localization::Literal("使用被控端光标", language)),
+                  Text(localization::Literal("光标已隐藏", language))}));
   strings.set_game_mode(Text(localization::Literal("游戏模式", language)));
   const auto exit_shortcut = shortcuts::Label(bindings[shortcuts::ExitGame]);
   strings.set_exit_game_mode(Text(localization::Literal("退出游戏模式", language) +

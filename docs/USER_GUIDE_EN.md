@@ -151,7 +151,7 @@ Each connection opens its own control window. The first connection uses the defa
 | Control | Action |
 | --- | --- |
 | Display tabs in the title bar | Select a tab to switch monitors. With multiple tabs in the main window, press `Ctrl+Tab` for the next tab or `Ctrl+Shift+Tab` for the previous one. Both wrap around and work in view-only mode. With a single tab, normal key forwarding applies. Use its detach button to move that monitor to a separate window. At least one monitor stays in the main window. Close a detached window to return its tab. Click, drag, scroll or type in the detached window to control that monitor. View-only mode applies to all windows in the session. |
-| View only | Select **View only** in the Remote desktop panel before connecting, or click the left half of the split button at the bottom of a recent device card. Hover over the play icon to see **View only**. The arrow on the right connects to the device. The session starts with keyboard and mouse input disabled. Click the monitor with an eye in the session toolbar to switch modes. You can still listen to audio, switch monitors and adjust video quality. |
+| View only | Select **View only** in the Remote desktop panel before connecting, or click the play icon at the bottom center of a recent device card. The folder on the left opens file transfers. The arrow on the right connects to the device. The session starts with keyboard and mouse input disabled. Click the monitor with an eye in the session toolbar to switch modes. You can still listen to audio, switch monitors and adjust video quality. |
 | Windows shortcuts | Click the Windows icon to open the menu. Select `Ctrl+Alt+Del` to open the remote security screen (requires CrossDesk Service on the host), `Win+L` to lock the host, or `Win` to toggle its Start menu. Pressing `Ctrl+Alt+Del` on a Windows controller's physical keyboard opens its local security screen. |
 | Speaker | Play / mute remote audio |
 | Microphone | Send the controller's default microphone to a host application. See [Microphone forwarding](#microphone-forwarding). |
@@ -273,6 +273,12 @@ When sharing stops or the controller disconnects, CrossDesk removes the devices 
 
 ### Browse directories and transfer files
 
+**Transfer files without opening a remote desktop.** Click the folder on an outgoing card in **Recent connections**, or hover over a device in DeskHub and click its folder. After authentication, the two-pane file window opens directly. Both device ID and direct IP connections support this mode. A standalone file session carries no video, audio, keyboard or mouse input. Both computers need a compatible version. If the other computer needs an update, CrossDesk shows a message and stops the connection.
+
+When you close a standalone file transfer window on either computer, choose **Disconnect** to end the connection immediately and cancel all active and queued transfers. Choose **Cancel** or press Esc to keep transferring. Select **Don’t ask again** and confirm to disconnect automatically the next time you close a standalone file window on this computer. To restore the prompt, turn on **Settings → General → Confirm before closing standalone file transfers**.
+
+If a session is already open, the file window uses it and preserves its video and audio settings. Exit **View only** first. Closing the file window leaves the desktop session and its transfers running.
+
 Place a local folder window beside the main CrossDesk session window. Select one or more files or folders on either side and drag one of the selected items to the other side. Drop **on a folder icon** to copy into that folder, or **on empty space in an open folder** to copy into the current directory. The originals stay in place. Name conflicts create separate copies. To copy from the remote computer, start the drag inside the remote picture and release outside the session window. Press Esc to cancel.
 
 Update both computers for bidirectional dragging. If CrossDesk is running as administrator on Windows, review the remote device and file list before confirming a drop from File Explorer. CrossDesk recognizes Windows File Explorer and the desktop, macOS Finder and the desktop, and single-tab GNOME Files windows on X11 with accessibility enabled. A Linux control window can run on X11 or XWayland. Local destinations for files dragged out of it must also be visible to X11. On macOS, grant CrossDesk Accessibility permission. Reading a Finder window’s current directory may also require Automation permission. On native Wayland or with another file manager, choose the destination in the session toolbar’s dual-pane file browser.
@@ -281,9 +287,11 @@ Open the folder button in the session toolbar to view local and remote file list
 
 **To send files from the host**, open the list of connected controllers in the main window, select a controller and click **Send file**. If the right pane says **Waiting for the controller to open File transfers**, you can select files on the left while you wait. Ask the controller to expand the session toolbar and click the **File transfers** folder button. The controller does not need to choose a receiving folder. Its folders load automatically. With an older controller, click **Refresh controller folders**. Check the destination and click **Send to controller**.
 
-Opening File transfers on the controller lets the host browse the controller’s folders for the rest of that session, even if the window is closed. Disconnecting ends that access.
+Opening File transfers on the controller lets the host browse the controller’s folders for the rest of that session. When sharing a desktop connection, this access continues after the file window closes. Disconnecting ends that access.
 
-The task list shows progress, current speed and estimated time remaining. When sending several files, expand the batch to check individual files or cancel a transfer. If you close the window, the notification in the lower right shows the same speed and time estimate. The estimate reads `--:--` until the first speed measurement or when the speed drops to zero.
+The task list shows progress, current speed and estimated time remaining. When sending several files, expand the batch to check individual files or cancel a transfer. On a shared desktop connection, the notification in the lower right shows the same speed and time estimate after you close the file window.
+
+Current speed updates about once a second. CrossDesk estimates time remaining from the bytes transferred, elapsed time and bytes left. It adjusts to sustained changes in speed and keeps the last estimate during brief pauses. The estimate reads `--:--` at startup or after about three seconds without progress, until enough new data arrives.
 
 Click **Clear completed** to remove completed records. Paths, filenames, and completion states in the image are illustrative.
 

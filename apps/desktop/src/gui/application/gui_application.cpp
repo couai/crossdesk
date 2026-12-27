@@ -3051,6 +3051,7 @@ void GuiApplication::ResetSettingsUi(bool gallery_window) {
 #endif
   main->set_daemon_enabled(enable_daemon_);
   main->set_save_remote_previews(config_center_->IsSaveRemotePreviews());
+  main->set_confirm_file_transfer_close(config_center_->ConfirmFileTransferClose());
 #if CROSSDESK_HAS_UPDATER
   const bool updates_supported = updater_ && updater_->Supported();
   main->set_auto_download_updates_supported(updates_supported);
@@ -3476,7 +3477,9 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     try {
       ConnectLan(std::string(address), lan::ParsePort(std::string(port)),
                  std::string(password), remember,
-                 {main->get_gallery_mode(), view_only});
+                 {.background = main->get_gallery_mode(), .view_only = view_only,
+                  .purpose = main->get_lan_files_only() ? RemoteSession::SessionPurpose::FileTransfer
+                                                        : RemoteSession::SessionPurpose::Desktop});
       if (lan_connecting_) main->set_lan_key_change("");
     } catch (const std::exception& error) {
       lan_error_ = error.what();
@@ -3492,6 +3495,9 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     return UiText(FormatRemotePeerIdInput(std::string_view(value)));
   });
   main->on_recent_connect(connect);
+  main->on_recent_file_transfer([this](slint::SharedString id) {
+    RequestFileTransfer(std::string(id), false);
+  });
   main->on_recent_view_only(
       [this](slint::SharedString id) { ConnectFromUi(std::string(id), true); });
   main->on_recent_disconnect([this](slint::SharedString id) {
@@ -3821,9 +3827,10 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     const auto error = reconnect_errors_.find(id);
     if (error == reconnect_errors_.end() && (!props || !props->join_error_)) return;
     const auto mode = error != reconnect_errors_.end() ? error->second.mode
-        : RemoteSession::StartMode{.background = ui_->connection_dialog_gallery,
+        : RemoteSession::StartMode{.background = ui_->connection_dialog_gallery && !props->FilesOnly(),
                                    .view_only = props->view_only_.load(),
-                                   .load_saved_password = props->used_saved_password_};
+                                   .load_saved_password = props->used_saved_password_,
+                                   .purpose = props->purpose_};
     ConnectTo(id, props && !mode.load_saved_password ? props->remote_password_ : "",
               props && props->remember_password_,
               true, mode);
@@ -3833,7 +3840,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     const auto& id = ui_->connection_dialog_remote_id;
     const auto props = FindRemoteSession(id);
     if (reconnect_errors_.count(id) ||
-        (props && (props->join_error_ || props->connection_status_ == MiniRtcConnectionNoSuchTransmissionId ||
+        (props && (props->files_unsupported_ || props->join_error_ || props->connection_status_ == MiniRtcConnectionNoSuchTransmissionId ||
                    props->connection_status_ == MiniRtcConnectionRemoteUnavailable))) {
       DisconnectSession(id);
       re_enter_remote_id_ = true;
@@ -5087,6 +5094,7 @@ void GuiApplication::Tick() {
   }
   SyncStreamWindows();
   SyncSessionVideoStats();
+  SyncFileSessions();
   UpdateVideoFrameScheduler();
   SyncIncomingControllers();
   SyncTrustedDevices();
@@ -5257,7 +5265,7 @@ void GuiApplication::ShareLocalCursorState() {
     std::shared_lock lock(connection_status_mutex_);
     connected_controllers.reserve(connection_status_.size());
     for (const auto& [remote_id, status] : connection_status_) {
-      if (UsesHostMirror(remote_id)) continue;
+      if (UsesHostMirror(remote_id) || file_controllers_.contains(remote_id)) continue;
       if (status == MiniRtcConnectionConnected) {
         const auto epoch = controller_connection_epochs_.find(remote_id);
         if (epoch != controller_connection_epochs_.end())
@@ -6166,10 +6174,12 @@ void GuiApplication::SyncMainWindow() {
     if (!label.empty()) label += " · ";
     label += member.group;
   }
-  const auto is_connected = [this](const std::string& id) {
+  const auto card_state = [this](const std::string& id) {
     const auto props = FindRemoteSession(id);
-    return props && props->connection_status_ == MiniRtcConnectionConnected &&
-           !props->closing_;
+    const bool connected = props && props->connection_status_ == MiniRtcConnectionConnected &&
+                           !props->closing_;
+    return std::array<bool, 3>{connected, connected && props->FilesOnly(),
+                               props && !props->closing_ && props->view_only_};
   };
   const auto preview_size = ui_->recent_preview_resolution.Update(
       gallery::PreviewResolution::Viewport(
@@ -6207,8 +6217,9 @@ void GuiApplication::SyncMainWindow() {
     }
     signature_builder << group_labels[connection.remote_id] << '\0'
                       << device_presence_cache_.IsOnline(connection.remote_id)
-                      << '\0' << is_connected(connection.remote_id)
-                      << '\n';
+                      << '\0';
+    for (const bool flag : card_state(connection.remote_id)) signature_builder << flag;
+    signature_builder << '\n';
   }
   const std::string signature = signature_builder.str();
   if (ui_->recent_model_signature == signature) {
@@ -6250,7 +6261,10 @@ void GuiApplication::SyncMainWindow() {
                                                  connection.lan.port));
     item.online =
         !item.lan && device_presence_cache_.IsOnline(connection.remote_id);
-    item.connected = is_connected(connection.remote_id);
+    const auto [connected, files_only, view_only] = card_state(connection.remote_id);
+    item.connected = connected;
+    item.files_only = files_only;
+    item.view_only = view_only;
     if (save_previews && !connection.image_path.empty()) {
       const auto path = connection.image_path.string();
       auto cached = ui_->recent_preview_images.find(path);
@@ -6317,7 +6331,9 @@ void GuiApplication::SyncConnectionDialog() {
   const bool pending = waiting_cleanup || (!error && !password_required &&
       (status == MiniRtcConnectionConnecting || status == MiniRtcConnectionGathering));
   std::string text;
-  if (waiting_cleanup) {
+  if (props && props->files_unsupported_) {
+    text = localization::Literal("对方不支持仅文件传输，请更新对方客户端。", localization_language_index_);
+  } else if (waiting_cleanup) {
     text = localization::Literal("正在清理上一次连接…", localization_language_index_);
   } else if (error) {
     text = localization::Literal(error, localization_language_index_);
@@ -9657,13 +9673,13 @@ void GuiApplication::CancelFileTransfer(uint32_t file_id) {
         operation.state == SlintUi::BatchOperation::State::Queued) {
       operation.state = SlintUi::BatchOperation::State::Finished;
       info.status = Status::Cancelled;
-      info.rate_bps = 0;
+      info.rates = {};
       return;
     }
   }
   if (transfers_.CancelSend(file_id)) {
     info.status = Status::Cancelling;
-    info.rate_bps = 0;
+    info.rates = {};
   }
 }
 
@@ -9693,7 +9709,130 @@ std::string GuiApplication::SessionDisplayName(const std::string& remote) {
   return name == device.remote_id ? std::string{} : name;
 }
 
+bool GuiApplication::HasPendingFiles(const std::string& remote) {
+  using Status = RemoteSession::FileTransferStatus;
+  for (const auto& task : transfers_.TransferTasks(remote)) {
+    if (task.Transferring() || task.status == Status::Queued || task.status == Status::Cancelling)
+      return true;
+  }
+  return false;
+}
+
+void GuiApplication::RequestFileTransfer(const std::string& device, bool gallery) {
+  if (exit_ || server_switching_ || device.empty()) return;
+  auto& window = ui_->Window(gallery);
+  const auto warn = [&](const char* message) {
+    window->set_offline_warning(UiText(localization::Literal(message, localization_language_index_)));
+  };
+  const auto existing = FindRemoteSession(device);
+  if (existing && !existing->closing_) {
+    if (existing->view_only_) return warn("当前处于仅观看模式");
+    if (existing->recovery_from_) return warn("该设备正在连接，请稍候");
+    const auto status = existing->connection_status_.load();
+    if (existing->connection_established_ || status == MiniRtcConnectionConnecting ||
+        status == MiniRtcConnectionGathering || existing->connection_auth_.Get().password_required) {
+      existing->open_files_pending_ = true;
+      if (existing->connection_auth_.Get().password_required) {
+        ui_->gallery_auth_id = gallery ? existing->remote_id_ : "";
+        connection_dialog_target_ = existing->remote_id_;
+        show_connection_status_window_ = true;
+      }
+      return;
+    }
+  }
+  if (!gallery && window->get_connect_view_only()) return warn("当前处于仅观看模式");
+  power_.Cancel(device, true);
+  if (Thumbnail::IsLanRecordId(device)) {
+    if (!LanAvailable()) return warn("IP 连接未就绪");
+    if (gallery) {
+      const auto it = ui_->gallery.lan_endpoints.find(device);
+      if (it != ui_->gallery.lan_endpoints.end()) {
+        window->invoke_request_lan_files(UiText(it->second));
+        return;
+      }
+    }
+    for (const auto& [_, recent] : recent_connections_) {
+      if (recent.remote_id == device && !recent.lan.address.empty()) {
+        window->invoke_request_lan_files(
+            UiText(lan::FormatEndpoint(recent.lan.address, recent.lan.port)));
+        return;
+      }
+    }
+    return warn("文件传输暂不可用，请稍后重试。");
+  }
+  if (!IdConnectionsAllowed()) {
+    window->set_offline_warning(UiText(localization::ip_only_id_disabled[localization_language_index_]));
+    return;
+  }
+#if defined(__linux__) && !defined(__OHOS__)
+  if (x11_desktop_) {
+    window->set_offline_warning(UiText(localization::x11_login_id_busy[localization_language_index_]));
+    return;
+  }
+#endif
+  const auto id = CompactPeerId(device);
+  if (!gallery::Workspace::ValidId(id)) return warn("请输入有效的 9 位设备 ID");
+  if (!HasRegistration()) return warn("尚未连接服务器，请稍后重试");
+  // This is an interactive request, including when the button belongs to the
+  // wall. Its lifetime belongs to the file window, never the preview queue.
+  ui_->gallery_auth_id = gallery ? id : "";
+  ConnectTo(id, "", false, gallery, {.load_saved_password = true,
+      .purpose = RemoteSession::SessionPurpose::FileTransfer});
+}
+
+void GuiApplication::SyncFileSessions() {
+  std::vector<std::shared_ptr<RemoteSession>> sessions;
+  {
+    std::shared_lock lock(remote_sessions_mutex_);
+    for (const auto& [_, session] : remote_sessions_)
+      if (!session->closing_ && (session->open_files_pending_ || session->FilesOnly()))
+        sessions.push_back(session);
+  }
+  const auto now = std::chrono::steady_clock::now();
+  for (const auto& session : sessions) {
+    const auto& id = session->remote_id_;
+    if (!session->connection_established_ || session->connection_status_ != MiniRtcConnectionConnected) {
+      if (session->was_connected_ && session->FilesOnly() && FindRemoteSession(id) == session)
+        DisconnectSession(id);
+      continue;
+    }
+    if (session->open_files_pending_) {
+      if (FindRemoteSession(id) != session) continue;
+      if (session->view_only_ || session->recovery_from_) {
+        session->open_files_pending_ = false;
+        continue;
+      }
+      bool received = false;
+      {
+        std::lock_guard lock(session->remote_version_mutex_);
+        received = session->remote_host_info_received_;
+      }
+      if (!received) {
+        if (session->file_capability_deadline_ == std::chrono::steady_clock::time_point{})
+          session->file_capability_deadline_ = now + 10s;
+        if (now < session->file_capability_deadline_) continue;
+      }
+      if (ui_->file_dialog_open || ui_->main->get_lan_open() || ui_->wall->get_lan_open()) continue;
+      session->open_files_pending_ = false;
+      session->file_capability_deadline_ = {};
+      if (session->FilesOnly() && (!received || !transfers_.BrowserSupported(id))) {
+        ui_->Window(ui_->wall->window().is_visible())->set_offline_warning(
+            UiText(localization::Literal("文件传输暂不可用，请稍后重试。", localization_language_index_)));
+        DisconnectSession(id);
+        continue;
+      }
+      OpenFileManager(id);
+    }
+    if (!session->FilesOnly()) continue;
+    const auto browser = ui_->file_browsers.find(id);
+    if (browser != ui_->file_browsers.end() && browser->second->Open()) continue;
+    if (FindRemoteSession(id) == session) DisconnectSession(id);
+  }
+}
+
 void GuiApplication::OpenFileManager(const std::string& remote, bool expand_tasks) {
+  const auto session = FindRemoteSession(remote);
+  if (session) session->open_files_pending_ = false;
   if (!transfers_.OpenBrowser(remote)) return;
   if (!transfers_.BrowserSupported(remote)) {
     // Host information from older clients omits the capability. Use their
@@ -9712,9 +9851,34 @@ void GuiApplication::OpenFileManager(const std::string& remote, bool expand_task
   auto& browser = ui_->file_browsers[remote];
   if (browser && !browser->Tick()) browser.reset();
   if (!browser) {
-    const bool controller = static_cast<bool>(FindRemoteSession(remote));
+    const bool controller = session != nullptr;
     browser = std::make_unique<FileBrowserWindow>(transfers_, remote, controller,
         localization_language_index_);
+    if (controller ? session->FilesOnly() : IsFileController(remote)) {
+      browser->SetStandaloneCloseHandler(
+          [this] { return config_center_->ConfirmFileTransferClose(); },
+          [this, remote, controller, weak = std::weak_ptr<RemoteSession>(session)](bool dont_ask_again) {
+            if (controller) {
+              const auto current = weak.lock();
+              if (!current || current->closing_ || FindRemoteSession(remote) != current) return;
+              DisconnectSession(remote);
+            } else {
+              if (!IsFileController(remote)) return;
+              const auto events = ControllerEvents(remote);
+              if (!events) return;
+              // Incoming ID sessions share a handler. Stop just this peer while it disconnects.
+              transfers_.Cancel(events.get(), remote);
+              CloseServerController(remote);
+            }
+            if (!dont_ask_again) return;
+            if (config_center_->SetConfirmFileTransferClose(false) != 0) {
+              LOG_ERROR("Failed to save file transfer close preference");
+              return;
+            }
+            ui_->main->set_confirm_file_transfer_close(false);
+            ui_->wall->set_confirm_file_transfer_close(false);
+          });
+    }
     browser->SetTheme(config_center_->GetThemePreference());
   }
   browser->SetPeerName(SessionDisplayName(remote));
@@ -9880,8 +10044,9 @@ void GuiApplication::SyncFileTransferNotifications() {
 
   auto& ids = ui_->visible_transfer_ids;
   ids.clear();
-  uint64_t bytes = 0, total = 0, remaining = 0;
+  uint64_t bytes = 0, total = 0;
   double rate = 0;
+  RemainingTime remaining;
   bool transferring = false;
   size_t active = 0, failed = 0, cancelled = 0, done_files = 0, file_count = 0;
   bool receiver_at_limit = false;
@@ -9919,10 +10084,10 @@ void GuiApplication::SyncFileTransferNotifications() {
     bytes += info.sent_bytes;
     if (info.Transferring()) {
       transferring = true;
-      rate += info.rate_bps;
-      remaining += info.RemainingBytes();
+      rate += info.rates.current_bps;
+      remaining.Add(info.remote_id, info.receiving, info.RemainingBytes(), info.rates);
     } else if (info.status == Status::Queued) {
-      remaining += info.RemainingBytes();
+      remaining.Add(info.remote_id, info.receiving, info.RemainingBytes());
     }
     done_files += info.batch ? info.batch->completed : size_t(info.status == Status::Completed);
     file_count += info.batch ? info.batch->files : 1;
@@ -10001,7 +10166,7 @@ void GuiApplication::SyncFileTransferNotifications() {
   entry.progress = completed ? 1.f : total ? std::clamp(float(bytes) / total, 0.f, 1.f) : 0.f;
   if (transferring) {
     entry.speed = UiText(FormatTransferRate(rate));
-    entry.remaining_time = UiText(FormatTransferRemaining(remaining, rate, localization_language_index_));
+    entry.remaining_time = UiText(FormatTransferRemaining(remaining.Seconds(), localization_language_index_));
   }
   entry.size = UiText(FormatFileSize(bytes) + " / " + FormatFileSize(total));
   component->set_entry(entry);
@@ -10692,6 +10857,11 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
   if (config_center_->SetSaveRemotePreviews(main->get_save_remote_previews()) != 0) {
     LOG_ERROR("Failed to save remote preview preference");
   }
+  if (config_center_->SetConfirmFileTransferClose(main->get_confirm_file_transfer_close()) != 0) {
+    main->set_settings_save_error(UiText(
+        localization::Literal("保存失败，请重试", localization_language_index_)));
+    return false;
+  }
   reload_recent_connections_ = true;
 #if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
   if (main->get_mute_local_audio_available() &&
@@ -10908,6 +11078,15 @@ void GuiApplication::ApplySettingsFromConfig(bool reconnect) {
 
 void GuiApplication::ConnectFromUi(const std::string& input, bool view_only) {
   if (server_switching_) return;
+  if (auto current = FindRemoteSession(Thumbnail::IsLanRecordId(input) ? input : CompactPeerId(input));
+      current && current->FilesOnly() && !current->closing_) {
+    if (HasPendingFiles(current->remote_id_)) {
+      ui_->main->set_offline_warning(UiText(localization::Literal(
+          "请等待当前文件发送完成", localization_language_index_)));
+      return;
+    }
+    DisconnectSession(current->remote_id_);
+  }
   power_.Cancel(Thumbnail::IsLanRecordId(input) ? input : CompactPeerId(input), true);
   ui_->gallery_auth_id.clear();
   if (input.rfind("lan-", 0) == 0) {
@@ -10973,6 +11152,7 @@ void GuiApplication::SetSessionViewOnly(const std::shared_ptr<RemoteSession>& se
 
 void GuiApplication::ShowStreamWindow(const std::shared_ptr<RemoteSession>& session,
                                       [[maybe_unused]] const std::string& activation_token) {
+  if (session->FilesOnly()) return;
   if (ui_->hidden_stream.session.lock() == session) ui_->hidden_stream = {};
   session->stream_window_open_ = true;
   if (auto* view = FindStreamView(session->remote_id_)) {
@@ -11098,9 +11278,9 @@ void GuiApplication::RemoveRemoteSession(const std::shared_ptr<RemoteSession>& p
   const auto& remote_id = props->remote_id_;
   if (controlled_remote_id_ == remote_id || ui_->gallery_control_id == remote_id)
     ReleaseControl();
-  else if (!gallery_group_control_id_.empty())
+  else if (!props->FilesOnly() && !gallery_group_control_id_.empty())
     ReleasePressedInput();
-  keyboard_.ReleaseRemotePressedKeys(remote_id, "stream_window_closed");
+  if (!props->FilesOnly()) keyboard_.ReleaseRemotePressedKeys(remote_id, "stream_window_closed");
   CloseRemoteSession(props);
   ResetRemoteSessionResources(props);
   {
@@ -12018,7 +12198,7 @@ void GuiApplication::ShowGalleryWindow() {
     {
       std::shared_lock lock(remote_sessions_mutex_);
       for (const auto& [_, props] : remote_sessions_)
-        if (props && !props->closing_) sessions.push_back(props);
+        if (props && !props->closing_ && !props->FilesOnly()) sessions.push_back(props);
     }
     for (const auto& props : sessions) {
       props->resume_audio_after_wall_ =
@@ -12068,6 +12248,7 @@ void GuiApplication::CloseGalleryWindow() {
   {
     std::shared_lock lock(remote_sessions_mutex_);
     for (const auto& [_, props] : remote_sessions_) {
+      if (props->FilesOnly()) continue;
       if (!props->stream_window_open_) {
         wall_only.push_back(props);
         continue;
@@ -12219,7 +12400,7 @@ bool GuiApplication::AddGalleryDevice(const std::string& input,
     return error("保存失败，请重试");
   ui_->gallery = std::move(updated);
   ui_->gallery_hidden_active_ids.erase(id);
-  if (auto props = FindRemoteSession(id)) {
+  if (auto props = FindRemoteSession(id); props && !props->FilesOnly()) {
     props->wall_managed_ = true;
     MuteRemoteAudio(props);
   }
@@ -12285,7 +12466,7 @@ bool GuiApplication::ImportGalleryRecent(const std::string& input_group) {
   // store and are looked up by the normal connect action when requested.
   for (const auto& id : ids) {
     ui_->gallery_hidden_active_ids.erase(id);
-    if (auto props = FindRemoteSession(id); props && !props->recovery_from_) {
+    if (auto props = FindRemoteSession(id); props && !props->FilesOnly() && !props->recovery_from_) {
       props->wall_managed_ = true;
       MuteRemoteAudio(props);
     }
@@ -12487,6 +12668,10 @@ void GuiApplication::GalleryAction(const std::string& action,
                                    const std::string& value,
                                    bool gallery_window) {
   if (action == "power") { OpenPower(value); return; }
+  if (action == "file-manager") {
+    RequestFileTransfer(value, gallery_window);
+    return;
+  }
   if (action == "power-selection") { OpenPowerSelection(); return; }
   if (action == "input-focus") {
     if (gallery_window && !ui_->gallery_control_id.empty()) {
@@ -12600,7 +12785,7 @@ void GuiApplication::GalleryAction(const std::string& action,
   } else if (action == "control" || action == "group-control") {
     ReleaseControl();
     auto props = FindRemoteSession(value);
-    if (value != ui_->gallery_focus || !props || props->view_only_ || !props->peer_ ||
+    if (value != ui_->gallery_focus || !props || props->FilesOnly() || props->view_only_ || !props->peer_ ||
         props->closing_ ||
         props->connection_status_ != MiniRtcConnectionConnected)
       return;
@@ -12670,7 +12855,7 @@ void GuiApplication::GalleryAction(const std::string& action,
     if (action == "mute" || action == "unmute") {
       for (const auto& id : ids) {
         if (auto props = FindRemoteSession(id);
-            props && !props->closing_ &&
+            props && !props->closing_ && !props->FilesOnly() &&
             props->connection_status_ == MiniRtcConnectionConnected) {
           props->resume_audio_after_wall_ = false;
           if (action == "mute") {
@@ -13205,6 +13390,12 @@ void GuiApplication::SyncGallery() {
       if (operation.state == OperationState::Queued) continue;
     }
     if (operation.state == OperationState::Queued && running < 4) {
+      if (const auto active = FindRemoteSession(operation.id);
+          operation.action == "connect" && active && active->FilesOnly()) {
+        operation.state = OperationState::Finished;
+        operation.password.reset();
+        continue;
+      }
       if (operation.action == "connect" && Thumbnail::IsLanRecordId(operation.id)) {
         if (const auto active = FindRemoteSession(operation.id)) {
           active->wall_managed_ = true;
@@ -13455,6 +13646,11 @@ void GuiApplication::SyncGallery() {
     else if (props && !tile.connected)
       tile.status = UiText(ConnectionStatusText(
           props->connection_status_.load(), localization_language_index_));
+    tile.view_only = props && props->view_only_;
+    if (tile.connected && props->FilesOnly()) {
+      tile.status = UiText(props->open_files_pending_ ? tr("正在打开文件传输…") : tr("仅文件传输"));
+      return tile;
+    }
     if (preview && visible && tile.connected) {
       preview_ids.insert(id);
       const auto viewport = ui_->gallery_focus == id
@@ -13560,7 +13756,7 @@ void GuiApplication::SyncGallery() {
     pending_previews.reserve(remote_sessions_.size());
     bandwidth_demands.reserve(remote_sessions_.size());
     for (const auto& [id, props] : remote_sessions_) {
-      if (!props || props->closing_) continue;
+      if (!props || props->closing_ || props->FilesOnly()) continue;
       const auto& gallery_id = props->DeviceRecordId();
       if (!preview_ids.count(gallery_id)) {
         props->gallery_preview_width_ = 0;
