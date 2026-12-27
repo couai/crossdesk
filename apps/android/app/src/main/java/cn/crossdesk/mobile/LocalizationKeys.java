@@ -11,6 +11,7 @@ final class LocalizationKeys {
         IDS.put("跟随系统主题", R.string.text_484092c739e4a3f9);
         IDS.put("亮色", R.string.text_300cb577254eaa90);
         IDS.put("暗色", R.string.text_29edc1452effafa6);
+        IDS.put("使用摄像头挖孔区域", R.string.text_2613ef239f44ce59);
         IDS.put("切换应用时进入画中画", R.string.text_001b6984b9c4a055);
         IDS.put("实体按键替代", R.string.text_6d6d42a095b85441);
         IDS.put("右 Ctrl → 远端 Win", R.string.text_176b1211c8266faa);
@@ -65,7 +66,7 @@ final class LocalizationKeys {
         IDS.put("刷新公告", R.string.text_33e7584cd5c252d7);
         IDS.put("剪贴板", R.string.text_8c10e2c1728ddf8e);
         IDS.put("双向自动同步文本剪贴板", R.string.text_942ec7468150ec6c);
-        IDS.put("仅本次会话。返回前台时会发送新复制的文本。远端复制的文本会覆盖本机剪贴板。", R.string.text_90d6c18906df36df);
+        IDS.put("默认开启。返回前台时会发送新复制的文本。远端复制的文本会覆盖本机剪贴板。", R.string.text_1c05562d6aaf79e2);
         IDS.put("剪贴板中没有文本", R.string.text_517405bc78cc0f2f);
         IDS.put("加载中…", R.string.text_4927a53bcc886afb);
         IDS.put("加载更多", R.string.text_af90a08fec8ee28d);
@@ -349,7 +350,6 @@ final class LocalizationKeys {
         IDS.put("，接收 ", R.string.text_f4c1f9d7896760a7);
         IDS.put("，点击重试", R.string.text_42237b5ec70c26f3);
         IDS.put("跟随本机屏幕", R.string.text_921c2bb28de554c2);
-        IDS.put("跟随时，电脑的实体屏幕可能暂时熄灭。", R.string.text_ace2f0f29dbbb809);
         IDS.put("被控端分辨率", R.string.text_59c9dca5568a6cd3);
         IDS.put("设备不支持", R.string.text_36e0073276c0e39f);
         IDS.put("屏幕尺寸自适应调整中", R.string.text_5bea496f18071b39);

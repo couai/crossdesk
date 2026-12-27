@@ -696,7 +696,8 @@ struct RemoteSessionView: View {
             let placement = session.preferences.statusOrbPlacement
             let dockedLeading = placement?.dockedLeading ?? false
             let restingOrbCenter = constrainedOrbCenter(
-                CGPoint(x: dockedLeading ? radius : containerSize.width - radius, y: placement?.y ?? 44),
+                CGPoint(x: dockedLeading ? radius : containerSize.width - radius,
+                        y: placement?.centerY(in: containerSize.height) ?? 44),
                 in: containerSize
             )
             let orbCenter = constrainedOrbCenter(restingOrbCenter, in: containerSize,
@@ -866,7 +867,7 @@ struct RemoteSessionView: View {
                 statusMenuVisible = false
                 let end = constrainedOrbCenter(center, in: size, translation: value.translation)
                 session.editSessionPreferences {
-                    $0.statusOrbPlacement = .init(dockedLeading: end.x < size.width / 2, y: end.y)
+                    $0.statusOrbPlacement = .init(dockedLeading: end.x < size.width / 2, y: end.y, height: size.height)
                 }
             }
     }
@@ -1042,7 +1043,7 @@ struct RemoteSessionView: View {
         // Global touch coordinates are physical, while SwiftUI mirrors placement in RTL.
         let dx = layoutDirection == .rightToLeft ? -translation.width : translation.width
         let horizontalMargin = min(Self.orbDiameter / 2, size.width / 2)
-        let verticalMargin = min(39, size.height / 2)
+        let verticalMargin = min(MobileSessionPreferences.OrbPlacement.margin, size.height / 2)
         return CGPoint(
             x: min(max(point.x + dx, horizontalMargin), size.width - horizontalMargin),
             y: min(max(point.y + translation.height, verticalMargin), size.height - verticalMargin)
@@ -1947,7 +1948,7 @@ private struct FloatingSessionMenu: View {
                 Toggle(NSLocalizedString("双向自动同步文本剪贴板", comment: ""),
                        isOn: Binding(get: { session.clipboardSyncEnabled }, set: session.setClipboardSync))
                     .font(.subheadline)
-                Text(NSLocalizedString("仅本次会话。返回前台时会发送新复制的文本。远端复制的文本会覆盖本机剪贴板。", comment: ""))
+                Text(NSLocalizedString("默认开启。返回前台时会发送新复制的文本。远端复制的文本会覆盖本机剪贴板。", comment: ""))
                     .font(.caption).foregroundStyle(MobileTheme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 TextField(NSLocalizedString("要发送到远端的文本", comment: ""), text: $clipboardDraft, axis: .vertical)
@@ -2072,8 +2073,8 @@ private struct FloatingSessionMenu: View {
                         session.editSessionPreferences { $0.autoRotate.toggle() }
                     }
                     FloatingControlButton(
-                        title: session.audioEnabled ? NSLocalizedString("声音", comment: "") : NSLocalizedString("静音", comment: ""),
-                        symbol: session.audioEnabled ? "speaker.wave.2" : "speaker.slash",
+                        title: session.preferences.audioEnabled ? NSLocalizedString("声音", comment: "") : NSLocalizedString("静音", comment: ""),
+                        symbol: session.preferences.audioEnabled ? "speaker.wave.2" : "speaker.slash",
                         action: session.toggleAudio
                     )
                     if !session.viewOnly && session.supportsMicrophone {
@@ -2736,6 +2737,16 @@ private struct FloatingVideoSettings: View {
                     .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 7))
                 }
                 .disabled(!canChooseResolution)
+                if let display, !display.modes.isEmpty {
+                    Toggle(isOn: Binding(
+                        get: { session.displayResolutions.following.contains(display.display_key) },
+                        set: { session.updateDisplayResolution(for: display, follow: $0) }
+                    )) {
+                        Text(NSLocalizedString("跟随本机屏幕", comment: "")).font(.subheadline)
+                    }
+                    .padding(.leading, 12)
+                    .disabled(!canChooseResolution)
+                }
                 if session.adjustingResolution {
                     ResolutionProgress()
                 }
@@ -2772,9 +2783,8 @@ private struct FloatingVideoSettings: View {
         .padding(.vertical, 2)
         .sheet(isPresented: $showingResolutions) {
             if let display {
-                DisplayResolutionList(display: display,
-                    following: session.displayResolutions.following.contains(display.display_key)) { mode in
-                    session.updateDisplayResolution(mode, displayID: display.display_id, displayKey: display.display_key)
+                DisplayResolutionList(display: display) { mode in
+                    session.updateDisplayResolution(for: display, follow: false, mode: mode)
                 }
             }
         }
@@ -2800,33 +2810,15 @@ private struct FloatingVideoSettings: View {
 
 private struct DisplayResolutionList: View {
     let display: RemoteDisplayResolutionInfo
-    let following: Bool
-    let select: (RemoteDisplayResolution?) -> Void
+    let select: (RemoteDisplayResolution) -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let modes = Set(display.modes).sorted { ($0.width, $0.height) > ($1.width, $1.height) }
         NavigationStack {
             List {
-                Button {
-                    select(nil)
-                    dismiss()
-                } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(NSLocalizedString("跟随本机屏幕", comment: "")).foregroundStyle(.primary)
-                            if display.supports_virtual_follow == true || display.viewport_follow == "isolate" {
-                                Text(NSLocalizedString("跟随时，电脑的实体屏幕可能暂时熄灭。", comment: ""))
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        Spacer()
-                        if following { Image(systemName: "checkmark").accessibilityHidden(true) }
-                    }
-                }
-                .accessibilityAddTraits(following ? .isSelected : [])
                 ForEach(modes, id: \.self) { mode in
-                    let selected = !following && mode == display.current
+                    let selected = mode == display.current
                     Button {
                         select(mode)
                         dismiss()

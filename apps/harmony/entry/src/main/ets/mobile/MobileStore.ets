@@ -9,6 +9,10 @@ import { image } from '@kit.ImageKit';
 import bridge from 'libcrossdesk.so';
 
 export interface SessionPreferences {
+  muted?: boolean;
+  clipboardSync?: boolean;
+  orbDockedLeft?: boolean;
+  orbVerticalFraction?: number;
   autoKeyboard?: boolean;
   swapMacCtrlCmd?: boolean;
   relative: boolean; virtualMouseVisible: boolean; fixedMousePointer?: boolean; mouseBarFollowsPointer?: boolean;
@@ -21,7 +25,8 @@ export interface RecentDevice {
   wake?: WakeProfile;
   sessionPreferences?: SessionPreferences;
   id: string; name: string; alias: string; groups: string[];
-  platform: string; remember: boolean; preview: string; credentialRef?: string; fingerprint?: string;
+  platform: string; remember: boolean; savedPasswordRejected?: boolean;
+  preview: string; credentialRef?: string; fingerprint?: string;
 }
 export class MobileStore {
   private static trustLoading?: Promise<string>;
@@ -52,6 +57,10 @@ export class MobileStore {
   setMouseBarMode(pinned: boolean, follows: boolean): void {
     this.data.putSync('fixedMousePointer', pinned);
     this.put('mouseBarFollowsPointer', follows);
+  }
+  setOrbPlacement(left: boolean, fraction: number): void {
+    this.data.putSync('orbDockedLeft', left);
+    this.put('orbVerticalFraction', fraction);
   }
   number(key: string, fallback: number): number { const value = this.data.getSync(key, fallback); return typeof value === 'number' ? value : fallback; }
   put(key: string, value: string | number | boolean): void { this.data.putSync(key, value); this.data.flushSync(); }
@@ -135,6 +144,13 @@ export class MobileStore {
     return blank === (password === '') && !password.includes('\0') &&
       new util.TextEncoder().encodeInto(password).length <= 1024;
   }
+  rejectSavedPassword(scope: string, id: string): void {
+    const entries = this.recent(scope);
+    const device = entries.find((d: RecentDevice) => d.id === id);
+    if (!device?.remember || device.savedPasswordRejected) return;
+    device.savedPasswordRejected = true;
+    this.put(`recent:${scope}`, JSON.stringify(entries));
+  }
   async editPassword(scope: string, id: string, lock: boolean, password: string, blank: boolean): Promise<string> {
     const device = this.recent(scope).find((d: RecentDevice) => d.id === id);
     if (!device) return tr("保存失败，请重试");
@@ -160,11 +176,12 @@ export class MobileStore {
     } else {
       await this.saveSecret('password:' + scope + ':' + id, password);
     }
-    if (!device.remember) {
+    if (!device.remember || device.savedPasswordRejected) {
       const entries = this.recent(scope);
       const updated = entries.find((d: RecentDevice) => d.id === id);
       if (!updated) return tr("保存失败，请重试");
       updated.remember = true;
+      updated.savedPasswordRejected = false;
       this.put('recent:' + scope, JSON.stringify(entries));
     }
     return '';
@@ -186,6 +203,7 @@ export class MobileStore {
       return;
     }
     const old = this.recent(scope), previous = old.find((d: RecentDevice) => d.id === device.id);
+    device.savedPasswordRejected = false;
     device.preview = previous?.preview ?? '';
     device.alias = previous?.alias ?? '';
     device.groups = previous?.groups ?? [];

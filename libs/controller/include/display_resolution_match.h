@@ -57,6 +57,16 @@ inline DisplayResolution MatchControllerMode(const DisplayResolutionInfo &displa
   return best;
 }
 
+// Stopping follow must select a mode the host can keep. A temporary viewport
+// may only exist on the virtual output, even when it shares the monitor's key.
+inline DisplayResolution FixedDisplayMode(const DisplayResolutionInfo &info,
+                                          DisplayResolution physical_mode) {
+  for (const auto mode : {info.current, physical_mode})
+    if (std::find(info.modes.begin(), info.modes.end(), mode) != info.modes.end())
+      return mode;
+  return MatchControllerMode(info, info.current, info.desktop_scale);
+}
+
 // Desktop and mobile controllers must make the same choice for the same
 // advertised capabilities. The caller owns request timing and confirmation.
 inline std::optional<DisplayMatch> MatchControllerDisplay(
@@ -76,7 +86,11 @@ inline std::optional<DisplayMatch> MatchControllerDisplay(
     target = {int(target.width * fit + 0.5) & ~1, int(target.height * fit + 0.5) & ~1};
     viewport_scale = 1;
   }
-  auto closest = MatchControllerMode(info, target, controller_scale, display.follow_scale);
+  // A persistent VDD cannot be rebuilt like an extension. Match its actual
+  // pixel sizes without applying either desktop's DPI to the video area.
+  auto closest = info.viewport_follow == ViewportFollow::pixel_modes
+      ? MatchControllerMode(info, target, info.desktop_scale)
+      : MatchControllerMode(info, target, controller_scale, display.follow_scale);
   if (!ValidDisplayResolution(closest)) return std::nullopt;
   bool use_virtual = false;
   if (viewport_scale) {

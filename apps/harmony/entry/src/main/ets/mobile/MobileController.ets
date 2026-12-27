@@ -10,6 +10,7 @@ import { util } from '@kit.ArkTS';
 import { pasteboard, systemDateTime } from '@kit.BasicServicesKit';
 import { MobileStore, RecentDevice, SessionPreferences, WakeProfile } from './MobileStore';
 import { MobilePlatform, MobileLifecycle } from './MobilePlatform';
+import { MobileClipboardSync } from './MobileClipboardSync';
 import { BrowserEvent, BrowserRequest, RemoteFiles, MobileTransfers, TransferItem, TransferState } from './MobileTransfers';
 import { AnnouncementInbox, AnnouncementItem, AnnouncementRequest, AnnouncementResponse } from './AnnouncementInbox';
 import { VideoSettings, VideoValues, NetworkStatistics, NetworkReport, RecentPresence, PresenceMessage, asciiKey } from './ControllerModels';
@@ -130,6 +131,8 @@ export class MobileState {
   profileDevice: string = '';
   devicePreferencesEnabled: boolean = false;
   muted: boolean = false;
+  orbDockedLeft: boolean = false;
+  orbVerticalFraction: number = -1;
   previews: boolean = false;
   videoPreference: number = 1;
   autoRotate: boolean = true;
@@ -159,6 +162,7 @@ export class MobileState {
   hostName: string = '';
   transfers: MobileTransfers = new MobileTransfers();
   remoteFiles: RemoteFiles = new RemoteFiles();
+  clipboardSync: boolean = true;
   remoteClipboard: string = '';
   clipboardText: string = '';
   clipboardStatus: string = '';
@@ -171,7 +175,6 @@ export class MobileState {
   resolutionModes: ResolutionMode[] = [];
   resolutionKey: string = '';
   resolutionFollowing: boolean = false;
-  resolutionMayIsolate: boolean = false;
   resolutionCurrent: string = tr("设备不支持");
   resolutionEnabled: boolean = false;
   scaleOptions: number[] = [];
@@ -203,6 +206,7 @@ export class MobileController {
   state: MobileState = new MobileState();
   store: MobileStore;
   platform: MobilePlatform;
+  private clipboardSync: MobileClipboardSync;
   video: VideoSettings = new VideoSettings();
   private resolutions: RemoteDisplayResolutions = new RemoteDisplayResolutions();
   private nextLockRequest: number = 0;
@@ -278,6 +282,8 @@ export class MobileController {
   private privacy: string = '';
   constructor(context: common.UIAbilityContext) {
     this.context = context; this.store = new MobileStore(context);
+    this.clipboardSync = new MobileClipboardSync(context, (text: string) => this.clipboard(text),
+      (message: string) => { this.state.clipboardStatus = message; });
     this.resolutionStore = new RemoteResolutionStore((key: string) => this.store.text(key, '[]'),
       (key: string, value: string) => this.store.put(key, value));
     this.state.consent = this.store.flag('consent'); this.state.server = this.store.text('server', 'api.crossdesk.cn');
@@ -295,7 +301,10 @@ export class MobileController {
     } catch { this.state.privacyAvailable = false; }
     this.platform = new MobilePlatform(context, (reason: string) => this.end(reason), () => this.release(), (text: string) => this.toast(text));
     this.platform.onMute = (muted: boolean) => { if (muted !== this.state.muted) this.mute(); };
-    this.platform.onVisibility = (visible: boolean) => { if (this.state.ready) this.send({ op: 'visible', visible: visible }); };
+    this.platform.onVisibility = (visible: boolean) => {
+      if (this.state.ready) this.send({ op: 'visible', visible: visible });
+      this.updateClipboardSync();
+    };
     this.presence = new RecentPresence((ids: string[]) => {
       const request: PresenceRequest = { type: 'recent_connections_presence', devices: ids, subscribe: true };
       this.send({ op: 'signal', message: request });
@@ -481,6 +490,18 @@ export class MobileController {
   async deleteRecent(id: string): Promise<void> {
     try { await this.store.delete(this.scope(), id); this.history(); } catch { this.toast(tr("记录或密码删除失败，请重试")); }
   }
+  private async savedPassword(scope: string, device?: RecentDevice): Promise<string> {
+    if (!device?.remember || device.savedPasswordRejected) return '';
+    const id = device.id;
+    if (!id.includes(':') || !bridge.mobileDirectEndpoint(id, true)) {
+      return this.store.secret(`password:${scope}:${id}`);
+    }
+    const key = this.expectedKey;
+    if (!device.credentialRef || !key) return '';
+    const secret = await this.store.secret(`domain-v1:${scope}:${id}:${device.credentialRef}`);
+    const password = secret.substring(65);
+    return secret.startsWith(key + ':') && /^[A-Za-z0-9]{6}$/.test(password) ? password : '';
+  }
   async requestConnection(id: string, viewOnly: boolean = this.state.connectViewOnly): Promise<void> {
     if (this.state.connecting || this.state.ready || this.state.modal === 'password' || this.passwordLookupEpoch === this.uiEpoch) return;
     id = id.trim(); if (/^[0-9 ]+$/.test(id)) id = id.replace(/ /g, ''); this.state.remote = id;
@@ -500,20 +521,11 @@ export class MobileController {
     this.expectedKey = /^[0-9a-f]{64}$/.test(fingerprint) ? fingerprint : '';
     this.state.changedHostKey = false;
     let password = '', notice = '';
-    try {
-      if (id.includes(':') && bridge.mobileDirectEndpoint(id, true)) {
-        if (record?.credentialRef && record.remember && /^[0-9a-f]{64}$/.test(this.expectedKey)) {
-          const secret = await this.store.secret(`domain-v1:${scope}:${id}:${record.credentialRef}`);
-          if (secret.startsWith(this.expectedKey + ':') && /^[A-Za-z0-9]{6}$/.test(secret.substring(65))) {
-            password = secret.substring(65);
-          }
-        }
-      } else { password = await this.store.secret(`password:${scope}:${id}`); }
-    }
+    try { password = await this.savedPassword(scope, record); }
     catch { notice = tr("已保存密码无法读取，请重新输入"); }
     finally { if (this.passwordLookupEpoch === epoch) this.passwordLookupEpoch = undefined; }
     if (epoch !== this.uiEpoch || !this.foreground || !this.state.consent || this.state.remote !== id) return;
-    if (password) { this.state.remember = true; this.startConnection(password, true); return; }
+    if (password) { this.startConnection(password, true); return; }
     this.state.notice = notice; this.state.modal = 'password';
   }
   begin(password: string): void {
@@ -531,7 +543,7 @@ export class MobileController {
     this.state.deliveryStatus = '';
     this.state.connecting = true; this.state.ready = false; this.state.modal = 'connecting'; this.state.notice = '';
     this.state.keyboardProfile = ''; this.state.mappedKeys = []; this.state.mappedShortcuts = [];
-    this.state.muted = false; this.state.platform = ''; this.state.hostName = '';
+    this.state.platform = ''; this.state.hostName = '';
     this.state.transfers = new MobileTransfers();
     this.state.remoteFiles = new RemoteFiles();
     this.state.remoteClipboard = ''; this.state.displays = []; this.state.width = 16; this.state.height = 9; this.state.hasFrame = false;
@@ -555,7 +567,7 @@ export class MobileController {
       if (entry.follow) this.resolutions.following.add(entry.display_key);
     }
     this.joinSent = true; this.send({ op: 'connect', connection: this.connection, remote: this.connectingId, password: this.pendingPassword, expectedKey: this.expectedKey, saved: this.savedCredential,
-      forceRelay: this.state.forceRelay, viewOnly: this.state.viewOnly, windowsUnlock: this.state.remember,
+      forceRelay: this.state.forceRelay, viewOnly: this.state.viewOnly, windowsUnlock: this.state.remember, muted: this.state.muted,
       displayResolutions: this.state.viewOnly ? [] : saved.filter((entry: ResolutionPreference) => !entry.follow) });
   }
   requestDisconnectLock(): void {
@@ -578,6 +590,7 @@ export class MobileController {
     else this.state.disconnectLockFailed = true;
   }
   end(reason: string): void {
+    this.clipboardSync.update(false, false);
     if (this.lockTimeout >= 0) clearTimeout(this.lockTimeout);
     this.lockTimeout = -1;
     this.state.disconnectLockRequest = 0;
@@ -620,6 +633,7 @@ export class MobileController {
     this.state.hostCursor = undefined;
     this.state.viewOnly = !this.state.viewOnly;
     this.send({ op: 'viewOnly', connection: this.connection, viewOnly: this.state.viewOnly });
+    this.updateClipboardSync();
     if (this.state.viewOnly) { this.state.remoteFiles = new RemoteFiles(); this.stopMicrophone(); this.cancelWindowsUnlock(); }
     else this.startNextFile();
     this.syncResolutions();
@@ -763,7 +777,19 @@ export class MobileController {
     this.state.gameMouseVisible = value; this.saveSetting('gameMouseVisible', value);
   }
   setRelative(value: boolean): void { this.release(); this.state.relative = value; this.saveSetting('relative', value); }
-  mute(): void { this.state.muted = !this.state.muted; this.platform.setMuted(this.state.muted); this.send({ op: 'mute', muted: this.state.muted }); }
+  mute(): void {
+    this.state.muted = !this.state.muted;
+    this.platform.setMuted(this.state.muted);
+    this.send({ op: 'mute', muted: this.state.muted });
+    this.saveSetting('muted', this.state.muted);
+  }
+  setOrbPlacement(left: boolean, fraction: number): void {
+    this.state.orbDockedLeft = left;
+    this.state.orbVerticalFraction = fraction;
+    if (this.state.devicePreferencesEnabled)
+      this.store.setSessionPreferences(this.scope(), this.state.profileDevice, this.sessionPreferences());
+    else this.store.setOrbPlacement(left, fraction);
+  }
   private captureEpoch: number = -1;
   canSelectDisplay(index: number): boolean {
     if (this.state.displayFixed || index < 0 || index >= this.state.displays.length) return false;
@@ -785,6 +811,10 @@ export class MobileController {
   selectProfile(id: string): VideoSettings {
     const custom = id ? this.store.recent(this.scope()).find((d: RecentDevice) => d.id === id)?.sessionPreferences : undefined;
     this.state.profileDevice = id; this.state.devicePreferencesEnabled = !!custom;
+    this.state.muted = custom ? (custom.muted ?? false) : this.store.flag('muted');
+    this.state.clipboardSync = custom ? (custom.clipboardSync ?? true) : this.store.flag('clipboardSync', true);
+    this.state.orbDockedLeft = custom ? (custom.orbDockedLeft ?? false) : this.store.flag('orbDockedLeft');
+    this.state.orbVerticalFraction = custom ? (custom.orbVerticalFraction ?? -1) : this.store.number('orbVerticalFraction', -1);
     // A disabled auto-rotate switch without a saved direction defaults to portrait.
     const legacyLandscape = this.store.flag('autoLandscape');
     this.state.autoRotate = custom ? (custom.autoRotate ?? !legacyLandscape) : this.store.flag('autoRotate', !legacyLandscape);
@@ -815,6 +845,7 @@ export class MobileController {
   private sessionPreferences(): SessionPreferences {
     const s = this.state;
     return { relative: s.relative, virtualMouseVisible: s.virtualMouseVisible, gameMouseVisible: s.gameMouseVisible,
+      muted: s.muted, clipboardSync: s.clipboardSync, orbDockedLeft: s.orbDockedLeft, orbVerticalFraction: s.orbVerticalFraction,
       fixedMousePointer: s.fixedMousePointer, mouseBarFollowsPointer: s.mouseBarFollowsPointer, invertWheel: s.invertWheel,
       swapMacCtrlCmd: s.swapMacCtrlCmd,
       fixedPicture: s.fixedPicture, autoRotate: s.autoRotate, lockedLandscape: s.lockedLandscape,
@@ -855,19 +886,25 @@ export class MobileController {
     if (this.settingsTimeout >= 0) clearTimeout(this.settingsTimeout);
     this.settingsTimeout = setTimeout(() => { this.video.expire(id); this.syncVideo(); }, 5000); this.syncVideo();
   }
-  updateResolution(mode: ResolutionMode | undefined, displayId: number, displayKey: string): void {
-    if (this.state.viewOnly || !this.state.ready || !this.state.consent || this.resolutions.pending) return;
+  updateResolution(displayId: number, displayKey: string, follow: boolean, mode?: ResolutionMode): void {
+    if (this.state.viewOnly || !this.state.ready || !this.state.consent || this.resolutions.pending ||
+        !this.privacyScreen.isUserDesktop || this.privacyScreen.unlockNotice) return;
     const display = this.resolutions.display(this.state.selectedDisplay);
     if (!display || !display.modes.length || display.display_id !== displayId || display.display_key !== displayKey) return;
-    if (mode && (display.virtual_follow || display.width !== mode.width || display.height !== mode.height)) {
-      const request = this.resolutions.begin(displayId, mode);
-      if (request) this.sendResolution(request);
-    } else if (!mode || display.modes.some((value: ResolutionMode) => value.width === display.width && value.height === display.height)) {
-      this.clearResizeNotice();
-      this.resolutions.select(display, !mode);
-      this.resolutionStore.remember(this.resolutionScope, this.connectingId, display, !mode);
-      this.syncResolutions();
+    if (!follow) {
+      const fixed = mode ?? this.resolutions.fixedMode(display, (query: string): string => bridge.mobileMatchDisplayResolution(query));
+      if (!fixed) { this.syncResolutions(); return; }
+      if (display.virtual_follow || display.width !== fixed.width || display.height !== fixed.height) {
+        const request = this.resolutions.begin(displayId, fixed);
+        if (request) this.sendResolution(request);
+        return;
+      }
+      if (!display.modes.some((value: ResolutionMode) => value.width === fixed.width && value.height === fixed.height)) return;
     }
+    this.clearResizeNotice();
+    this.resolutions.select(display, follow);
+    this.resolutionStore.remember(this.resolutionScope, this.connectingId, display, follow);
+    this.syncResolutions();
   }
   updateDisplayScale(percent: number, output: string): void {
     if (!this.state.scaleEnabled || !this.state.consent || !this.privacyScreen.isUserDesktop ||
@@ -961,7 +998,6 @@ export class MobileController {
     this.state.resolutionModes = display?.modes ?? [];
     this.state.resolutionKey = display?.display_key ?? '';
     this.state.resolutionFollowing = this.resolutions.following.has(this.state.resolutionKey);
-    this.state.resolutionMayIsolate = display?.supports_virtual_follow === true || display?.viewport_follow === 'isolate';
     this.scheduleDisplayFollow();
     this.state.resolutionCurrent = display ? resolutionLabel(display) : tr("设备不支持");
     const enabled = !this.state.viewOnly && this.state.ready && this.privacyScreen.isUserDesktop && !this.resolutions.pending;
@@ -998,11 +1034,22 @@ export class MobileController {
     this.state.autoPictureInPicture = value;
   }
   clearPreviews(): void { this.send({ op: 'cancelPreview' }); this.previewEligible = false; this.store.clearPreviews(); this.history(); this.toast(tr("已清除预览")); }
+  setClipboardSync(value: boolean): void {
+    this.state.clipboardSync = value;
+    this.state.clipboardStatus = '';
+    this.updateClipboardSync();
+    this.saveSetting('clipboardSync', value);
+  }
+  private updateClipboardSync(): void {
+    this.clipboardSync.update(this.state.clipboardSync && this.state.consent && this.state.ready && !this.state.viewOnly,
+      this.foreground && !this.platform.pipActive);
+  }
   async pasteLocalClipboard(): Promise<void> {
-    if (this.state.viewOnly) return;
+    if (this.state.viewOnly || !this.foreground || this.platform.pipActive || !this.state.ready) return;
     const connection = this.connection, draft = this.state.clipboardText, epoch = this.uiEpoch;
     const active = (): boolean => this.uiEpoch === epoch && this.connection === connection &&
-      !this.state.viewOnly && this.state.ready && this.state.modal === 'clipboard' && this.state.clipboardText === draft;
+      this.foreground && !this.platform.pipActive && !this.state.viewOnly && this.state.ready &&
+      this.state.modal === 'clipboard' && this.state.clipboardText === draft;
     try {
       const data = await pasteboard.getSystemPasteboard().getData();
       if (!active()) return;
@@ -1013,19 +1060,17 @@ export class MobileController {
       if (active()) this.state.clipboardStatus = tr("无法访问剪贴板，请重试。");
     }
   }
-  clipboard(): void {
-    if (this.state.viewOnly) return;
-    const text = this.state.clipboardText;
+  clipboard(text: string = this.state.clipboardText): void {
+    if (this.state.viewOnly || !this.foreground || this.platform.pipActive || !this.state.consent) return;
     if (!text) { this.state.clipboardStatus = tr("剪贴板中没有文本"); return; }
     if (!this.state.ready || text.includes('\0')) { this.state.clipboardStatus = tr("指令发送失败，请重试"); return; }
     if (new util.TextEncoder().encodeInto(text).length > 128 * 1024) { this.state.clipboardStatus = tr("剪贴板文本超过 128 KiB"); return; }
     this.send({ op: 'clipboard', session: this.session, connection: this.connection, text: text });
   }
-  async copyRemote(): Promise<void> {
-    if (this.state.viewOnly) return;
+  copyRemote(): void {
+    if (this.state.viewOnly || !this.foreground || this.platform.pipActive || !this.state.ready) return;
     if (!this.state.remoteClipboard) { this.state.clipboardStatus = tr("尚未收到远端文本"); return; }
-    try { await pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, this.state.remoteClipboard)); this.state.clipboardStatus = tr("已复制远端文本"); }
-    catch { this.state.clipboardStatus = tr("复制失败，请重试"); }
+    this.clipboardSync.copyRemote(this.state.remoteClipboard, true);
   }
   sas(): void {
     if (this.state.viewOnly || this.state.platform !== 'windows') return;
@@ -1223,6 +1268,10 @@ export class MobileController {
         this.state.modal = 'password';
       } else if (e.status === 4 && e.detail) this.end(e.detail.split('\n').map((line: string) => tr(line)).join('\n'));
       else if (e.status === 6) {
+        if (this.state.connecting && this.savedCredential) {
+          try { this.store.rejectSavedPassword(this.scope(), this.connectingId); }
+          catch { this.toast(tr("保存失败，请重试")); }
+        }
         this.end(''); this.state.remote = this.connectingId; this.state.notice = tr("访问密码错误，请重新输入"); this.state.modal = 'password';
       } else if ((e.status ?? 0) >= 3) {
         const reasons = ['', '', '', tr("连接已断开"), tr("连接失败"), tr("远端已关闭连接"), tr("访问密码错误"), tr("找不到该设备 ID"), tr("远端当前不可用"), tr("无法通过代理取得中继地址")];
@@ -1268,8 +1317,10 @@ export class MobileController {
         this.previewAttempts++; this.previewPending = true; this.send({ op: 'preview' });
       }
     } else if (e.type === 'network' && e.report) this.network.receive(e.report, this.now());
-    else if (e.type === 'clipboard' && !this.state.viewOnly) this.state.remoteClipboard = e.text ?? '';
-    else if (e.type === 'clipboardSent') this.state.clipboardStatus = e.ok ? tr("已发送，请在远端粘贴") : tr("指令发送失败，请重试");
+    else if (e.type === 'clipboard' && !this.state.viewOnly && e.text) {
+      this.state.remoteClipboard = e.text;
+      this.clipboardSync.copyRemote(e.text, false);
+    } else if (e.type === 'clipboardSent') this.state.clipboardStatus = e.ok ? tr("已发送，请在远端粘贴") : tr("指令发送失败，请重试");
     else if (e.type === 'feedback') this.toast(e.text ?? '');
     else if (e.type === 'browser' && e.browser && this.state.ready && !this.state.viewOnly) {
       this.state.remoteFiles.receive(e.browser);
@@ -1426,7 +1477,8 @@ export class MobileController {
         this.history();
       }
     }).catch(() => this.toast(tr("密码保存失败，本次连接仍可使用")));
-    this.platform.connected(this.state.autoRotate, this.state.autoPictureInPicture, this.state.lockedLandscape);
+    this.platform.connected(this.state.autoRotate, this.state.autoPictureInPicture, this.state.lockedLandscape, this.state.muted);
+    this.updateClipboardSync();
     this.presentWindowsUnlock();
     this.syncResolutions();
     if (this.video.supported && this.video.requestId === 0) this.sendVideo(this.video.selection, 0);

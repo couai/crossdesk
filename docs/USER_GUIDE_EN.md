@@ -283,7 +283,9 @@ Open the folder button in the session toolbar to view local and remote file list
 
 Opening File transfers on the controller lets the host browse the controller’s folders for the rest of that session, even if the window is closed. Disconnecting ends that access.
 
-The task list shows transfer status and progress, with controls to cancel unfinished tasks and clear completed records. Paths, filenames, and completion states in the image are illustrative.
+The task list shows progress, current speed and estimated time remaining. When sending several files, expand the batch to check individual files or cancel a transfer. If you close the window, the notification in the lower right shows the same speed and time estimate. The estimate reads `--:--` until the first speed measurement or when the speed drops to zero.
+
+Click **Clear completed** to remove completed records. Paths, filenames, and completion states in the image are illustrative.
 
 <p align="center">
   <img src="images/desktop-files-en.png" width="960" alt="File transfer window with local and remote file lists, transfer direction, and task status; all data is illustrative" />
@@ -339,13 +341,15 @@ Desktop and mobile controllers remember each confirmed DPI setting by remote dev
   <img src="images/desktop-stream-video-settings-en.png" width="800" alt="Current session video menu with resolution, quality, capture frame rate, and video preference; the background is a public page used for demonstration" />
 </p>
 
-Desktop controllers default to **Video settings → Resolution → Match window**. If you have saved a fixed resolution for a remote display, that setting takes precedence.
+On desktop, open **Video settings** to find the **Match window** switch just below the **Resolution** selector. It is on by default unless you have saved a fixed resolution for that display. The selector shows the actual remote resolution and lists only supported fixed sizes.
 
-On Android, iOS, and HarmonyOS, open the floating menu and select **Video settings → Remote display resolution → Match this screen**. This mobile equivalent of **Match window** is off by default. After rotation or a split-screen resize, CrossDesk waits for the video area to settle before matching it. When controlling a Mac in landscape, CrossDesk scales shorter virtual desktops to 720 points high where supported, preserving the aspect ratio and leaving room for app windows, the menu bar, and the Dock. Pinch zoom affects only the local view. Matching pauses in view-only mode, in picture-in-picture, in the background, and while another controller is connected.
+On Android, iOS, and HarmonyOS, open **Video settings** from the floating menu and turn on **Match this screen** just below the **Remote display resolution** selector. This switch is off by default. After rotation or a split-screen resize, CrossDesk waits for the video area to settle before matching it. When controlling a Mac in landscape, CrossDesk scales shorter virtual desktops to 720 points high where supported, preserving the aspect ratio and leaving room for app windows, the menu bar, and the Dock. Pinch zoom affects only the local view. Matching pauses in view-only mode, in picture-in-picture, in the background, and while another controller is connected.
+
+On desktop and mobile, turning off the switch keeps the current resolution if it is listed. Otherwise, CrossDesk tries the last physical display resolution, then the closest available size. You can also select a fixed resolution directly. The switch turns off once the host confirms the change.
 
 During automatic or manual resolution changes, **Adjusting screen size** appears at the top of the remote view. If video settings are open, it appears below the resolution selector. The notice disappears when the new picture arrives.
 
-**The computer’s physical display may temporarily turn off.** If the available modes cannot match the video area, a supported host can move the desktop to a temporary virtual display. If creation fails, CrossDesk chooses an available mode, which may leave black bars. The menu shows the actual resolution. The app remembers your choice per device and display and matches the current screen on reconnection. Select a fixed resolution to stop matching.
+**The computer’s physical display may temporarily turn off.** If the available modes cannot match the video area, a supported host can move the desktop to a temporary virtual display. If creation fails, CrossDesk chooses an available mode, which may leave black bars. The menu shows the actual resolution. The app remembers your choice per device and display and matches the current screen on reconnection.
 
 In fullscreen on a Mac, **Match window** uses the space available below the camera housing. If the aspect ratios differ, including when you use a fixed resolution, a dimmed, blurred extension of the picture fills the margins on either side or above and below. The entire remote desktop stays visible, and pointer mapping stays the same.
 
@@ -379,7 +383,7 @@ CrossDesk uses the scaled desktop size on macOS. If the Mac controller’s prima
 
 Both peers must support this feature. CrossDesk switches automatically only when one controller is using the host’s primary display with no other physical displays open in separate windows. A second controller joining restores the physical displays unless privacy is using the matched virtual display. After switching to the virtual display or restoring the physical displays, CrossDesk tries to bring fully offscreen application windows back into the visible work area. With privacy off, if the driver cannot provide the requested size or capture fails, CrossDesk returns to the physical display and chooses an available mode based on the difference in dimensions and the area of black bars. Some black bars may remain. The menu shows the active remote resolution.
 
-Desktop and native mobile controllers remember each fixed resolution you select and successfully apply per remote device and display. On reconnection, CrossDesk requests that mode again if the display still supports it. To clear the fixed resolution for that display, select **Match window** on desktop or **Match this screen** on mobile.
+Desktop and native mobile controllers remember each fixed resolution you select and successfully apply per remote device and display. On reconnection, CrossDesk requests that mode again if the display still supports it. To clear the fixed resolution for that display, turn on **Match window** on desktop or **Match this screen** on mobile.
 
 #### Desktop streaming bitrates
 
@@ -538,6 +542,8 @@ Check that every controller you intend to use supports pairing before enabling t
 
 The native iOS, Android and HarmonyOS controllers offer these input modes in the floating session menu.
 
+Drag the floating button and release it to dock it on the nearer side. CrossDesk remembers the side, the relative height and your mute setting for the next connection.
+
 In **View only**, you can follow the pointer on the selected display when the remote computer reports its position. The pointer stays aligned with the desktop as you zoom or pan. Turn off **View only** to click on the remote computer.
 
 | To do this | Choose this mode |
@@ -586,16 +592,18 @@ On Android, iOS, iPadOS, and HarmonyOS, open **Key mapping** in the floating men
 
 On the computer, enable **Settings → General → Privacy → Clipboard sync**. Each transfer supports up to 128 KiB of UTF-8 text.
 
-On iOS, iPadOS or Android, open **Clipboard** in the floating menu and turn on **Auto-sync clipboard text both ways**. This option is off by default and applies only to the current session, starting with the next copy.
+On iOS, iPadOS, Android and HarmonyOS phones and tablets, **Auto-sync clipboard text both ways** is on by default. Sync starts with the first copy after you connect. Turn it off in **Settings → Clipboard** before connecting or in **Clipboard** in the floating menu during a session. CrossDesk remembers your choice.
 
-- To paste **on Windows**, copy text in another app on your phone or tablet. Return to CrossDesk, focus the destination in Windows and press `Ctrl+V` or right-click and choose **Paste**. Allow pasting if iOS or iPadOS asks.
+- To paste **on Windows**, copy text in another app on your phone or tablet. Return to CrossDesk, focus the destination in Windows and press `Ctrl+V` or right-click and choose **Paste**. Allow pasting on iOS or iPadOS, or clipboard read access on HarmonyOS, if prompted.
 - To paste **on your phone or tablet**, copy text in Windows while CrossDesk is in the foreground. Switch to a local app, touch and hold the text field and choose **Paste**.
 
-Sync replaces the clipboard on the other device. Turn it off before copying sensitive information such as passwords. CrossDesk pauses automatic access to the local clipboard in the background and in picture-in-picture. It checks for new local text when you return. Switching to **View only** or disconnecting turns sync off.
+Sync replaces the clipboard on the other device. Turn it off before copying sensitive information such as passwords. CrossDesk pauses automatic access to the local clipboard in the background and in picture-in-picture. It checks for new local text when you return. **View only** stops sync. When you resume control, your saved setting applies starting with the next copy.
 
-**Manual transfer** is also available on HarmonyOS phones and tablets. Open **Clipboard** in the floating menu, type text or tap **Paste from this device**, then tap **Send text**. Focus the destination and tap **Paste to remote**. Tap **Copy to this device** to put received text on your local clipboard.
+On HarmonyOS phones and tablets without clipboard read access, send local text manually. Incoming text can still replace your clipboard while sync is on.
 
-On iOS, Android and HarmonyOS phones and tablets, open **Settings → Session settings**, select a recent device, and turn on **Use device-specific settings** to start it with a copy of your global defaults. Changes to input and video settings then apply to that device. Turning the switch off clears its custom settings and restores the global defaults. In-session changes to video quality, frame rate and adaptation preference are saved after the host confirms them.
+For **manual transfer**, open **Clipboard** in the floating menu, type text or tap **Paste from this device**, then tap **Send text**. Focus the destination and tap **Paste to remote**. Tap **Copy to this device** to put received text on your local clipboard.
+
+On iOS, Android and HarmonyOS phones and tablets, open **Settings → Session settings**, select a recent device, and turn on **Use device-specific settings** to start it with a copy of your global defaults. Changes to mute, floating button position, clipboard sync, input and video settings then apply to that device. Turning off device-specific settings clears that device’s custom settings and restores the global defaults. In-session changes to video quality, frame rate and adaptation preference are saved after the host confirms them.
 
 **Settings → Enter Picture in Picture when switching apps** is on by default for all remote devices. Turn it off to hide the remote screen when you leave CrossDesk.
 

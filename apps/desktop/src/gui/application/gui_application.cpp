@@ -128,6 +128,7 @@
 #include <minirtc.h>
 #include "ui/announcement_text.h"
 #include "ui/model_update.h"
+#include "ui/progress_text.h"
 #include "ui/release_notes_text.h"
 #include "ui/ui_localization.h"
 #include "ui/ui_theme.h"
@@ -666,16 +667,6 @@ std::string FormatResolution(int width, int height) {
   return std::to_string(width) + " × " + std::to_string(height);
 }
 
-std::string FormatCountdown(long long seconds) {
-  char time[32];
-  if (seconds >= 3600)
-    std::snprintf(time, sizeof(time), "%lld:%02lld:%02lld", seconds / 3600, seconds / 60 % 60,
-                  seconds % 60);
-  else
-    std::snprintf(time, sizeof(time), "%02lld:%02lld", seconds / 60, seconds % 60);
-  return time;
-}
-
 std::string FormatBitrate(uint32_t bits_per_second) {
   char text[48];
   if (bits_per_second < 1000) {
@@ -688,32 +679,12 @@ std::string FormatBitrate(uint32_t bits_per_second) {
   return text;
 }
 
-std::string FormatTransferRate(uint32_t bits_per_second) {
-  return bits_per_second == 0 ? std::string{} : FormatBitrate(bits_per_second);
-}
-
 std::string FormatLossRate(float loss_rate) {
   if (loss_rate < 0.01f) {
     return "0%";
   }
   char text[24];
   std::snprintf(text, sizeof(text), "%.0f%%", loss_rate * 100.0f);
-  return text;
-}
-
-std::string FormatFileSize(uint64_t bytes) {
-  char text[48];
-  if (bytes < 1024) {
-    std::snprintf(text, sizeof(text), "%llu B",
-                  static_cast<unsigned long long>(bytes));
-  } else if (bytes < 1024 * 1024) {
-    std::snprintf(text, sizeof(text), "%.2f KB", bytes / 1024.0);
-  } else if (bytes < 1024ULL * 1024ULL * 1024ULL) {
-    std::snprintf(text, sizeof(text), "%.2f MB", bytes / (1024.0 * 1024.0));
-  } else {
-    std::snprintf(text, sizeof(text), "%.2f GB",
-                  bytes / (1024.0 * 1024.0 * 1024.0));
-  }
   return text;
 }
 
@@ -1091,11 +1062,11 @@ int ExtensionSlot(const std::vector<DisplayInfo>& displays) {
       ? int(displays.size() - 1) : -1;
 }
 
-bool UsesLogicalViewport(const DisplayResolutionInfo& info) {
+ViewportFollow ControllerViewport(const DisplayResolutionInfo& info) {
 #if defined(__APPLE__) || defined(_WIN32) || (defined(__linux__) && !defined(__OHOS__))
-  return info.viewport_follow != ViewportFollow::none;
+  return info.viewport_follow;
 #else
-  return false;
+  return ViewportFollow::none;
 #endif
 }
 
@@ -1650,8 +1621,6 @@ struct GuiApplication::StreamView {
       std::make_shared<slint::VectorModel<slint::SharedString>>();
   DisplayResolutionInfo resolution_choices;
   StreamResizeNotice resize_notice;
-  int resolution_language = -1;
-  bool resolution_follow = false;
   struct ViewportPoll {
     uint64_t next = 0;
     DisplayResolution size;
@@ -4371,25 +4340,22 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
       props->video_settings_request_tick_ = SDL_GetTicks();
     }
   });
-  stream->on_change_remote_resolution([this, &view](int index) {
+  const auto change_resolution = [this, &view](bool follow, std::optional<DisplayResolution> fixed = {}) {
     const auto& props = view.session;
-    if (!props->peer_ || props->closing_ || props->view_only_ || index < 0 ||
+    const auto& choices = view.resolution_choices;
+    if (!props->peer_ || props->closing_ || props->view_only_ ||
         props->connection_status_ != MiniRtcConnectionConnected ||
-        view.resolution_choices.display_id != props->selected_display_ ||
-        view.resolution_choices.modes.empty() ||
-        index > int(view.resolution_choices.modes.size())) return;
+        choices.display_id != props->selected_display_ || choices.modes.empty()) return;
     DisplayResolutionChange change;
     {
       std::lock_guard lock(props->display_resolution_mutex_);
       auto& state = props->display_resolution_;
       const auto* info = state.Find(props->selected_display_);
-      if (!info || !state.desktop_available ||
-          info->display_key != view.resolution_choices.display_key) return;
+      if (!info || !state.desktop_available || *info != choices) return;
       auto& display = state.StateFor(*info);
       if (display.pending) return;
-      const bool follow = index == 0;
-      if (follow || (!info->virtual_follow &&
-                     info->current == view.resolution_choices.modes[index - 1])) {
+      if (!follow && !fixed) fixed = FixedDisplayMode(*info, display.physical_mode);
+      if (follow || (!info->virtual_follow && info->current == *fixed)) {
         const bool saved = remote_display_settings_.RememberResolution(
             props->device_preference_key_, info->CurrentPreference(), follow);
         if (!saved) LOG_WARN("Could not save remote display resolution");
@@ -4397,10 +4363,19 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
         view.viewport = {};
         return;
       }
-      if (!state.Begin(*info, view.resolution_choices.modes[index - 1], SDL_GetTicks())) return;
+      if (!state.Begin(*info, *fixed, SDL_GetTicks())) return;
       change = display.requested;
     }
+    view.window->set_remote_resolution_enabled(false);
     SendDisplayResolution(*props, change);
+  };
+  stream->on_change_follow_controller_window([change_resolution](bool follow) {
+    change_resolution(follow);
+  });
+  stream->on_change_remote_resolution([&view, change_resolution](int index) {
+    const auto& modes = view.resolution_choices.modes;
+    if (index < 0 || index >= int(modes.size())) return;
+    change_resolution(false, modes[index]);
   });
   stream->on_change_remote_scale([this, &view](int index) {
     const auto& props = view.session;
@@ -7697,7 +7672,6 @@ void GuiApplication::SyncDisplayWindows(StreamView& view) {
     if (controlled_remote_id_ == session.remote_id_ && ui_->input_display < 0)
       ReleasePressedInput(InputReset::DisplaySwitch);
     session.selected_display_ = selection.current;
-    view.resolution_choices = {};
     view.viewport = {};
     view.window->global<ui::RemoteCursor>().invoke_reset();
     std::lock_guard lock(session.remote_cursor_state_mutex_);
@@ -8010,7 +7984,8 @@ void GuiApplication::SyncStreamResolution(StreamView& view, bool other_controlle
     }
     // Only the selected tab or a subscribed independent window owns a size.
     // Isolating a physical panel is unsafe with other physical views open.
-    const bool viewport_capable = info->supports_virtual_follow || UsesLogicalViewport(*info) ||
+    const auto viewport = ControllerViewport(*info);
+    const bool viewport_capable = info->supports_virtual_follow || viewport != ViewportFollow::none ||
                                   info->independent_resize || id == extension;
     const auto compatible = [&](int slot) { return slot == id || slot == extension; };
     const bool can_match = id == extension ||
@@ -8035,8 +8010,8 @@ void GuiApplication::SyncStreamResolution(StreamView& view, bool other_controlle
       if (!display->pending && now >= poll.next) {
         poll.next = now + 500;
         const auto key = info->display_key;
-        const bool logical_window = UsesLogicalViewport(*info);
-        const bool exact_isolation = info->viewport_follow == ViewportFollow::isolate_exact;
+        const bool logical_window = viewport != ViewportFollow::none && info->UsesLogicalViewport();
+        const bool exact_isolation = viewport == ViewportFollow::isolate_exact;
         const bool supports_vdd = info->supports_virtual_follow;
         const bool independent = info->independent_resize;
         lock.unlock();
@@ -8050,7 +8025,7 @@ void GuiApplication::SyncStreamResolution(StreamView& view, bool other_controlle
               (status.overlay_active || status.state == PrivacyState::on ||
                status.state == PrivacyState::starting);
         }
-        const bool pixel_window = supports_vdd || ((independent || id == extension) && !logical_window);
+        const bool pixel_window = viewport_capable && !logical_window;
         auto target = ControllerDisplayTarget(window, pixel_window, logical_window);
         if (viewport_capable) poll.next = now + 100;
         // Send the first size before privacy admission. Coalesce subsequent
@@ -8072,7 +8047,7 @@ void GuiApplication::SyncStreamResolution(StreamView& view, bool other_controlle
             props.capture_state_ != RemoteSession::CaptureState::Live ||
             props.connection_status_ != MiniRtcConnectionConnected) return;
         display = &state.StateFor(*info);
-        if (logical_window != UsesLogicalViewport(*info) ||
+        if (viewport != ControllerViewport(*info) ||
             supports_vdd != info->supports_virtual_follow || independent != info->independent_resize) return;
         if (state.BeginFollowing(*info, target.mode, now, target.scale, viewport_capable,
                                  target.viewport_scale, privacy_active)) {
@@ -8112,7 +8087,7 @@ void GuiApplication::SyncStreamResolution(StreamView& view, bool other_controlle
 
   const int id = selected;
   auto& notice = view.resize_notice;
-  bool enabled = false, failed = false, save_failed = false;
+  bool enabled = false, follow = false, failed = false, save_failed = false;
   bool rebuild = false;
   {
     std::lock_guard lock(props.display_resolution_mutex_);
@@ -8123,23 +8098,14 @@ void GuiApplication::SyncStreamResolution(StreamView& view, bool other_controlle
       notice.Sync(*display, *info, now);
       failed = display->ShowFailure();
       save_failed = display->save_failed || display->scale_save_failed;
-      const bool follow = display->follow_enabled.value_or(false);
-      rebuild = view.resolution_language != localization_language_index_ ||
-                view.resolution_follow != follow || !(view.resolution_choices == *info);
-      if (rebuild) {
-        view.resolution_choices = *info;
-        view.resolution_follow = follow;
-        view.resolution_language = localization_language_index_;
-      }
+      follow = !info->modes.empty() && display->follow_enabled.value_or(false);
+      rebuild = view.resolution_choices != *info;
+      if (rebuild) view.resolution_choices = *info;
     } else {
       notice.Reset();
       view.viewport = {};
-      rebuild = view.resolution_language != -1;
-      if (rebuild) {
-        view.resolution_choices = {};
-        view.resolution_follow = false;
-        view.resolution_language = -1;
-      }
+      rebuild = !view.resolution_choices.display_key.empty();
+      if (rebuild) view.resolution_choices = {};
     }
   }
   if (notice.deadline) {
@@ -8151,23 +8117,15 @@ void GuiApplication::SyncStreamResolution(StreamView& view, bool other_controlle
   if (rebuild) {
     const auto& display = view.resolution_choices;
     int selected = -1;
-    std::string follow_resolution;
     std::vector<slint::SharedString> resolutions;
-    if (!display.modes.empty()) {
-      resolutions.reserve(display.modes.size() + 1);
-      resolutions.emplace_back(
-          UiText(localization::follow_controller_resolution[localization_language_index_]));
-      if (view.resolution_follow) {
-        selected = 0;
-        follow_resolution = FormatResolution(display.current.width, display.current.height);
-      }
-      for (const auto& mode : display.modes) {
-        if (!view.resolution_follow && mode == display.current) selected = int(resolutions.size());
-        resolutions.emplace_back(UiText(FormatResolution(mode.width, mode.height)));
-      }
+    resolutions.reserve(display.modes.size());
+    for (const auto& mode : display.modes) {
+      if (mode == display.current) selected = int(resolutions.size());
+      resolutions.emplace_back(UiText(FormatResolution(mode.width, mode.height)));
     }
     view.window->set_remote_resolution_visible(!resolutions.empty());
-    view.window->set_follow_resolution(UiText(follow_resolution));
+    view.window->set_remote_resolution_text(UiText(selected < 0 && !resolutions.empty()
+        ? FormatResolution(display.current.width, display.current.height) : ""));
     ui::UpdateModelRows(*view.resolution_model, std::move(resolutions));
     view.window->set_remote_resolution_index(selected);
     view.window->set_remote_scale_options(
@@ -8181,6 +8139,7 @@ void GuiApplication::SyncStreamResolution(StreamView& view, bool other_controlle
     const auto current = std::find(options.begin(), options.end(), display.ScalePercent());
     view.window->set_remote_scale_index(current == options.end() ? 0 : int(current - options.begin()));
   }
+  view.window->set_follow_controller_window(follow);
   view.window->set_remote_resolution_enabled(enabled);
   view.window->set_resizing_text(UiText(view.creating_display
       ? localization::Literal("正在创建虚拟屏…", localization_language_index_) : notice.request_id
@@ -9921,7 +9880,9 @@ void GuiApplication::SyncFileTransferNotifications() {
 
   auto& ids = ui_->visible_transfer_ids;
   ids.clear();
-  uint64_t bytes = 0, total = 0, rate = 0;
+  uint64_t bytes = 0, total = 0, remaining = 0;
+  double rate = 0;
+  bool transferring = false;
   size_t active = 0, failed = 0, cancelled = 0, done_files = 0, file_count = 0;
   bool receiver_at_limit = false;
   ui_->transfer_details_peer.clear();
@@ -9956,7 +9917,13 @@ void GuiApplication::SyncFileTransferNotifications() {
       ++active;
     total += info.file_size;
     bytes += info.sent_bytes;
-    rate += info.rate_bps;
+    if (info.Transferring()) {
+      transferring = true;
+      rate += info.rate_bps;
+      remaining += info.RemainingBytes();
+    } else if (info.status == Status::Queued) {
+      remaining += info.RemainingBytes();
+    }
     done_files += info.batch ? info.batch->completed : size_t(info.status == Status::Completed);
     file_count += info.batch ? info.batch->files : 1;
     if (ui_->transfer_details_peer.empty() && transfers_.BrowserSupported(info.remote_id) &&
@@ -10032,7 +9999,10 @@ void GuiApplication::SyncFileTransferNotifications() {
   if (cancelled) status += " · " + std::to_string(cancelled) + " " + localization::cancelled[localization_language_index_];
   entry.status = UiText(status);
   entry.progress = completed ? 1.f : total ? std::clamp(float(bytes) / total, 0.f, 1.f) : 0.f;
-  entry.speed = UiText(FormatTransferRate(static_cast<uint32_t>(std::min<uint64_t>(rate, UINT32_MAX))));
+  if (transferring) {
+    entry.speed = UiText(FormatTransferRate(rate));
+    entry.remaining_time = UiText(FormatTransferRemaining(remaining, rate, localization_language_index_));
+  }
   entry.size = UiText(FormatFileSize(bytes) + " / " + FormatFileSize(total));
   component->set_entry(entry);
   component->set_failure_reason(receiver_at_limit
