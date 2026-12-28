@@ -1,7 +1,7 @@
 import { RemoteShortcuts } from './RemoteShortcuts';
 import { tr } from './Localization';
 import { RemoteDisplayResolutions, RemoteResolutionStore, ResolutionDisplay, ResolutionMode, ResolutionRequest,
-  ResolutionPreference, resolutionLabel, scaleKey, scaleOptions, scalePercent } from './RemoteDisplayResolutions';
+  ResolutionPreference, displayPreference, resolutionLabel, scaleKey, scaleOptions, scalePercent } from './RemoteDisplayResolutions';
 import { RemotePrivacyScreen, PrivacyStatus } from './RemotePrivacyScreen';
 import bridge from 'libcrossdesk.so';
 import { common, abilityAccessCtrl, bundleManager } from '@kit.AbilityKit';
@@ -50,6 +50,7 @@ export interface RemoteDisplay { name: string; left?: number; top?: number; righ
 interface WakeCommand extends WakeProfile { action: string; id: string; token: number; online: boolean; }
 interface WakeResult extends WakeProfile { token: number; saved: boolean; busy: boolean; status: string; }
 interface HostInfo { supports_text_focus?: boolean; fixed_display?: number; active_display?: number; capture_epoch?: number;
+  vdd_unavailable?: boolean;
   wake_on_lan?: WakeProfile; uses_wayland_pointer?: boolean; lock_on_disconnect?: boolean; other_controllers_connected?: boolean; supports_microphone?: boolean; host_name: string; platform: string; app_version: string; supports_video_settings: boolean; supports_high_frame_rate?: boolean; supports_text_input?: boolean; prefers_ime_keys?: boolean; supports_native_touch?: boolean; supports_native_pen?: boolean; supports_relative_mouse?: boolean; displays: RemoteDisplay[]; display_resolutions?: ResolutionDisplay[]; }
 interface SettingAck { quality: number; frame_rate: number; preference: number; request_id: number; accepted: boolean; }
 interface ServiceStatus { available: boolean; interactive_stage?: string; }
@@ -284,8 +285,8 @@ export class MobileController {
     this.context = context; this.store = new MobileStore(context);
     this.clipboardSync = new MobileClipboardSync(context, (text: string) => this.clipboard(text),
       (message: string) => { this.state.clipboardStatus = message; });
-    this.resolutionStore = new RemoteResolutionStore((key: string) => this.store.text(key, '[]'),
-      (key: string, value: string) => this.store.put(key, value));
+    this.resolutionStore = new RemoteResolutionStore((key: string) => this.store.text(key),
+      (key: string, value: string) => this.store.put(key, value), () => this.store.keys());
     this.state.consent = this.store.flag('consent'); this.state.server = this.store.text('server', 'api.crossdesk.cn');
     this.state.signalingProxy = this.store.text('signalingProxy');
     this.state.proxyRemoteSession = this.store.flag('proxyRemoteSession');
@@ -548,6 +549,7 @@ export class MobileController {
     this.state.remoteFiles = new RemoteFiles();
     this.state.remoteClipboard = ''; this.state.displays = []; this.state.width = 16; this.state.height = 9; this.state.hasFrame = false;
     this.state.selectedDisplay = 0; this.state.displayFixed = false; this.captureEpoch = -1;
+    this.vddUnavailable = false;
     this.state.viewportReset++; this.remoteVersion = ''; this.receivedHostInfo = false; this.wakeOffer = undefined;
     this.serviceAvailable = this.checkedRemote = false;
     this.previewEligible = this.state.previews; this.historySaved = false; this.previewSaved = this.previewPending = false; this.previewAttempts = 0;
@@ -709,6 +711,7 @@ export class MobileController {
     this.send({ op: 'touch', contacts: contacts, displayId: this.state.selectedDisplay, connection: this.connection, request: request });
   }
   private waylandPointer: boolean = false;
+  private vddUnavailable: boolean = false;
   pointer(x: number, y: number, flag: number, scroll: number): void {
     if (this.state.viewOnly || this.state.modal === 'privacyUnlock' || this.state.modal === 'windowsUnlock') return;
     if (flag === 7 && this.state.invertWheel) scroll = -scroll;
@@ -903,7 +906,7 @@ export class MobileController {
     }
     this.clearResizeNotice();
     this.resolutions.select(display, follow);
-    this.resolutionStore.remember(this.resolutionScope, this.connectingId, display, follow);
+    this.resolutionStore.remember(this.resolutionScope, this.connectingId, displayPreference(display), follow);
     this.syncResolutions();
   }
   updateDisplayScale(percent: number, output: string): void {
@@ -997,7 +1000,7 @@ export class MobileController {
     this.syncResizeNotice(display);
     this.state.resolutionModes = display?.modes ?? [];
     this.state.resolutionKey = display?.display_key ?? '';
-    this.state.resolutionFollowing = this.resolutions.following.has(this.state.resolutionKey);
+    this.state.resolutionFollowing = display !== undefined && this.resolutions.follows(display);
     this.scheduleDisplayFollow();
     this.state.resolutionCurrent = display ? resolutionLabel(display) : tr("设备不支持");
     const enabled = !this.state.viewOnly && this.state.ready && this.privacyScreen.isUserDesktop && !this.resolutions.pending;
@@ -1530,6 +1533,10 @@ export class MobileController {
     }
     if (message.host_info) {
       const info = message.host_info;
+      if (info.vdd_unavailable && !this.vddUnavailable) {
+        this.toast(tr("被控端无法启用虚拟显示驱动（VDD），分辨率可能受限。"));
+      }
+      this.vddUnavailable = info.vdd_unavailable === true;
       this.supportsTextFocus = info.supports_text_focus === true;
       this.wakeOffer = info.wake_on_lan;
       if (this.historySaved && this.wakeOffer) this.store.wakeProfile(this.scope(), this.connectingId, this.wakeOffer, true);

@@ -24,6 +24,7 @@ namespace crossdesk {
 
 DWORD InstallVddDriver(std::string* error);
 DWORD UninstallVddDriver(std::string* error);
+void RetireLegacyDisplayAfterVddAttach();
 
 bool HasVddPackage();
 bool IsVddDriverStaged();
@@ -39,6 +40,9 @@ struct VirtualDisplaySettings {
   // A separate, replaceable IDD while Privacy retains the isolated desktop.
   bool viewport_output = false;
   bool extended_output = false;
+  // Automatic matching may use an existing driver and broker, but must
+  // never wait for interactive driver installation or elevation.
+  bool allow_setup = true;
 };
 
 // Remember the physical display's pixel mode and scale for GUI/SYSTEM startup.
@@ -121,7 +125,7 @@ class VddDisplay {
  private:
   bool AcquireRemote(const VirtualDisplaySettings& settings, bool for_privacy, std::string* error,
                      const std::atomic<bool>& cancelled);
-  bool WaitForTarget(bool for_privacy, const std::atomic<bool>& cancelled);
+  bool WaitForTarget(bool for_privacy, const std::atomic<bool>& cancelled, std::string* error);
   HANDLE lease_ = INVALID_HANDLE_VALUE;
   HSWDEVICE device_ = nullptr;
   std::wstring instance_;

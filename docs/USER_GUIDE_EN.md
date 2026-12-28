@@ -10,7 +10,9 @@ Start with [download and installation](../README.md#download). This guide covers
 
 ## Installation details and permissions
 
-Windows Setup prepares [Virtual Display Driver (VDD)](https://github.com/VirtualDrivers/Virtual-Display-Driver) and standard VB-CABLE, reusing drivers already on the host. CrossDesk can attach a virtual monitor for headless sessions, privacy mode, or window matching. VDD requires x64 or ARM64 Windows. The portable edition prepares the drivers on first use.
+Windows Setup prepares [Virtual Display Driver (VDD)](https://github.com/VirtualDrivers/Virtual-Display-Driver) and standard VB-CABLE, reusing drivers already on the host. VDD requires x64 or ARM64 Windows. In the portable edition, connecting to a headless host or enabling **Turn off physical displays** may require someone at the host to approve driver installation or grant administrator privileges.
+
+**Match window** uses a virtual display only when it can do so without installing a driver or requesting administrator privileges. If the host cannot enable VDD, the controller displays a notice and selects a resolution supported by the physical display. You may see black bars around the video.
 
 Windows may switch the default output to the virtual cable when installing VB-CABLE. CrossDesk tries to restore your previous output. If the driver requires a restart, open CrossDesk under the same account after restarting Windows to complete the check. If you ran the installer with a different administrator account, check the output for your usual account manually.
 
@@ -353,6 +355,8 @@ Desktop and mobile controllers remember each confirmed DPI setting by remote dev
 
 **Resolution matching is off by default on desktop and mobile.** CrossDesk remembers your choice for each remote device and display. When you reconnect or switch displays, CrossDesk matches the resolution only if you enabled matching for that display.
 
+When you control a Mac, CrossDesk remembers resolution matching, fixed resolution, and DPI by display UUID. A virtual display can keep these settings when macOS assigns it a new display number, provided its UUID stays the same and is unique among online displays. If multiple online displays share a UUID, CrossDesk uses their display numbers to distinguish them. Update both the remote Mac and the controller to use this feature.
+
 On desktop, open **Video settings** to find **Match window** just below the **Resolution** selector. The selector shows the actual remote resolution and lists only supported fixed sizes.
 
 On Android, iOS, and HarmonyOS, open **Video settings** from the floating menu to find **Match this screen** just below the **Remote display resolution** selector. With matching enabled, CrossDesk waits for the video area to settle after rotation or a split-screen resize before adjusting the remote resolution. When controlling a Mac in landscape, CrossDesk scales shorter virtual desktops to 720 points high where supported, preserving the aspect ratio and leaving room for app windows, the menu bar, and the Dock. Pinch zoom affects only the local view. Matching pauses in view-only mode, in picture-in-picture, in the background, and while another controller is connected.
@@ -667,6 +671,8 @@ HarmonyOS PC, phone, and tablet clients are development builds that need buildin
 | HarmonyOS phones / tablets | API 20+, arm64 | Native mobile controller with remote video/audio, touch and external keyboard/mouse input, display switching, text clipboard, and bidirectional file transfer |
 
 Mobile clients use the system file picker to send and export files; PC users can choose the receiving directory in Settings.
+
+On HarmonyOS PC, CrossDesk needs clipboard read access to send copied text automatically. If you can only copy from the remote computer, check CrossDesk's clipboard permission in system settings. With clipboard sync enabled, you can also try pressing `Ctrl+V` in the remote window for a one-time paste. If the permission is missing, check that the [PC build and signing profile](../apps/harmony/README.md#pc-剪贴板权限) include it.
 
 These are development builds. Follow the [HarmonyOS build guide](../apps/harmony/README.md) to build and sign them with DevEco before installation. PC screen capture and input control require system authorization, and physical-device and long-session validation are ongoing. See the [PC guide](../apps/harmony/desktop-port/README.md) and [mobile feature guide](../apps/harmony/MOBILE_PARITY.md) for permissions, platform differences, and validation coverage (Chinese).
 

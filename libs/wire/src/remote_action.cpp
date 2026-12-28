@@ -25,7 +25,8 @@ json DisplayResolutionsJson(const std::vector<DisplayResolutionInfo>& displays) 
     json modes = json::array();
     for (const auto& mode : display.modes)
       modes.push_back({{"width", mode.width}, {"height", mode.height}});
-    auto value = DisplayResolutionPreferenceJson(display.CurrentPreference());
+    auto value = DisplayResolutionPreferenceJson({display.display_key, display.current, display.pixel_size});
+    if (!display.preference_key.empty()) value["preference_key"] = display.preference_key;
     value["display_id"] = display.display_id;
     if (display.independent_resize) value["independent_resize"] = true;
     if (display.supports_virtual_follow) value["supports_virtual_follow"] = true;
@@ -118,6 +119,12 @@ bool ReadDisplayResolutions(const json& values,
     if (!ReadDisplayKey(value, display.display_id, display.display_key) ||
         !ReadResolution(value, display.current) ||
         !ReadDisplayPixelSize(value, display.pixel_size)) return false;
+    if (const auto key = value.find("preference_key"); key != value.end()) {
+      if (!key->is_string()) return false;
+      display.preference_key = key->get<std::string>();
+      if (display.preference_key.size() > 1024 ||
+          !MatchesDisplayPreference(display.display_key, display.preference_key)) return false;
+    }
     display.independent_resize = value.value("independent_resize", json{}) == true;
     display.supports_virtual_follow = value.value("supports_virtual_follow", json{}) == true;
     display.virtual_follow = value.value("virtual_follow", json{}) == true;
@@ -192,6 +199,7 @@ void ResetHostInfo(HostInfo& info) {
   info.supports_native_pen = false;
   info.uses_wayland_pointer = false;
   info.wayland_share_ended = false;
+  info.vdd_unavailable = false;
   info.supports_relative_mouse = false;
   info.supports_precise_wheel = false;
   info.supports_side_buttons = false;
@@ -638,6 +646,7 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
       }
       if (action.i.uses_wayland_pointer) object["host_info"]["uses_wayland_pointer"] = true;
       if (action.i.wayland_share_ended) object["host_info"]["wayland_share_ended"] = true;
+      if (action.i.vdd_unavailable) object["host_info"]["vdd_unavailable"] = true;
       if (!action.display_resolutions.empty())
         object["host_info"]["display_resolutions"] =
             DisplayResolutionsJson(action.display_resolutions);
@@ -1094,6 +1103,7 @@ bool RemoteAction::FromJson(const std::string& json_string,
         output.i.supports_native_pen = host_info_object.value("supports_native_pen", false);
         output.i.uses_wayland_pointer = host_info_object.value("uses_wayland_pointer", false);
         output.i.wayland_share_ended = host_info_object.value("wayland_share_ended", false);
+        output.i.vdd_unavailable = host_info_object.value("vdd_unavailable", false);
         output.i.supports_display_input = host_info_object.value("supports_display_input", false);
         output.i.supports_separate_display_cursor = host_info_object.value("supports_separate_display_cursor", false);
         output.i.can_create_virtual_display = host_info_object.value("can_create_virtual_display", false);

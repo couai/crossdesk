@@ -385,10 +385,10 @@ void PeerEventHandler::OnReceiveDataBuffer(
   }
 
   const auto save_resolution = [&](gui_detail::RemoteSession& session,
-                                   const DisplayResolutionPreference& preference) {
+                                   const DisplayResolutionInfo& display) {
     const bool saved = runtime->remote_display_settings_.RememberResolution(
-        session.device_preference_key_, preference);
-    session.display_resolution_.ConfirmFixed(preference, saved);
+        session.device_preference_key_, display.CurrentPreference());
+    session.display_resolution_.StateFor(display).SetPreference(false, saved);
     if (!saved) LOG_WARN("Could not save remote display resolution");
   };
   if (remote_action.type == ControlType::display_resolution_status) {
@@ -692,11 +692,11 @@ void PeerEventHandler::OnReceiveDataBuffer(
         }
         std::lock_guard lock(props->display_resolution_mutex_);
         auto& state = props->display_resolution_;
-        for (const auto& confirmed : state.UpdateDisplays(
+        for (const auto* confirmed : state.UpdateDisplays(
                  std::move(remote_action.display_resolutions), SDL_GetTicks())) {
           LOG_INFO("Display resolution: confirmed by host information, current={}x{}",
-                   confirmed.resolution.width, confirmed.resolution.height);
-          save_resolution(*props, confirmed);
+                   confirmed->current.width, confirmed->current.height);
+          save_resolution(*props, *confirmed);
         }
       }
       if (props && source_id == props->control_data_label_) {
@@ -714,6 +714,7 @@ void PeerEventHandler::OnReceiveDataBuffer(
           props->capture_display_ = remote_action.active_display.value_or(-1);
         }
         props->wayland_share_ended_ = remote_action.i.wayland_share_ended;
+        props->vdd_unavailable_ = remote_action.i.vdd_unavailable;
         props->display_windows_supported_ = remote_action.i.supports_display_windows;
         props->display_input_supported_ = remote_action.i.supports_display_input;
         props->separate_display_cursor_supported_ = remote_action.i.supports_separate_display_cursor;
