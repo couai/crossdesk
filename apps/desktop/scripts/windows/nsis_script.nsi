@@ -330,7 +330,8 @@ Section "Uninstall"
     nsProcess::_FindProcess "$1"
     Pop $R0
     ${If} $R0 = 0
-        MessageBox MB_ICONQUESTION|MB_YESNO "$(CloseToUninstall)" IDYES closeApp IDNO cancelUninstall
+        ; A name match can include a portable copy. Require confirmation before killing it.
+        MessageBox MB_ICONQUESTION|MB_YESNO "$(CloseToUninstall)" /SD IDNO IDYES closeApp IDNO cancelUninstall
     ${Else}
         Goto uninstallApp
     ${EndIf}
@@ -343,7 +344,7 @@ closeApp:
 
 cancelUninstall:
     SetDetailsPrint both
-    MessageBox MB_ICONEXCLAMATION|MB_OK "$(MUI_UNTEXT_ABORT_TITLE)"
+    MessageBox MB_ICONEXCLAMATION|MB_OK "$(MUI_UNTEXT_ABORT_TITLE)" /SD IDOK
     Abort
 
 uninstallApp:
@@ -713,7 +714,7 @@ unregister_with_sc:
     ${If} $0 != 0
     ${AndIf} $0 != 1060
     ${AndIf} $0 != 1062
-        MessageBox MB_ICONSTOP|MB_OK "$(StopFailed)$\r$\n$(MUI_UNTEXT_ABORT_TITLE)"
+        MessageBox MB_ICONSTOP|MB_OK "$(StopFailed)$\r$\n$(MUI_UNTEXT_ABORT_TITLE)" /SD IDOK
         Abort
     ${EndIf}
     Sleep 1500
@@ -721,7 +722,7 @@ unregister_with_sc:
     ExecWait '"$SYSDIR\sc.exe" delete ${PRODUCT_SERVICE_NAME}' $0
     ${If} $0 != 0
     ${AndIf} $0 != 1060
-        MessageBox MB_ICONSTOP|MB_OK "$(RemoveFailed)$\r$\n$(MUI_UNTEXT_ABORT_TITLE)"
+        MessageBox MB_ICONSTOP|MB_OK "$(RemoveFailed)$\r$\n$(MUI_UNTEXT_ABORT_TITLE)" /SD IDOK
         Abort
     ${EndIf}
 FunctionEnd
