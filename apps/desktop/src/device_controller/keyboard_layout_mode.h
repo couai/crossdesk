@@ -19,7 +19,8 @@ enum class KeyboardLayoutMode {
   PhysicalWithText,  // Only committed text from typing tools uses the text channel.
   Ime,
   ImeFallback,
-  Text
+  Text,
+  WaylandShift  // Use Shift chords only when all text recipients use the portal.
 };
 
 inline bool TranslatesLayoutKeys(KeyboardLayoutMode mode) {
@@ -63,10 +64,15 @@ inline TypingKey UsTypingKey(uint32_t character) {
 inline int ImeTypingKey(uint32_t character, bool shift,
                         KeyboardLayoutMode mode = KeyboardLayoutMode::Ime,
                         bool caps_lock = false) {
-  if (mode != KeyboardLayoutMode::Ime && mode != KeyboardLayoutMode::ImeFallback)
+  if (mode != KeyboardLayoutMode::Ime && mode != KeyboardLayoutMode::ImeFallback &&
+      mode != KeyboardLayoutMode::WaylandShift)
     return 0;
   const auto key = UsTypingKey(character);
   const bool letter = key.vk >= 'A' && key.vk <= 'Z';
+  // Wayland portals can drop shifted keysyms. Keep plain typing and
+  // Caps Lock translations as text, even if they have a US key equivalent.
+  if (mode == KeyboardLayoutMode::WaylandShift)
+    return shift && key.shift && !(letter && caps_lock) ? key.vk : 0;
   if (letter && caps_lock) shift = !shift;
   if (key.shift != shift) return 0;
   if (letter || mode == KeyboardLayoutMode::Ime) return key.vk;

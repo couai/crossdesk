@@ -12334,7 +12334,7 @@ KeyboardLayoutMode GuiApplication::CurrentKeyboardLayoutMode(MappedTypingKeys& k
   // A group shares one physical key state. Use text only when every
   // recipient can consume the same sequence of commits and shortcuts.
   std::shared_lock lock(remote_sessions_mutex_);
-  auto mode = KeyboardLayoutMode::Text;
+  auto mode = KeyboardLayoutMode::WaylandShift;
   bool has_recipient = false;
   for (const auto& [id, props] : remote_sessions_) {
     if (!props || !props->peer_ || props->closing_ || props->view_only_ ||
@@ -12417,15 +12417,20 @@ void GuiApplication::SendKeyInput(const std::string& text, bool pressed,
 #else
       constexpr bool caps_lock = false;
 #endif
-      const bool prefer_key = text.size() == 1 &&
+      bool prefer_key = text.size() == 1 &&
           ImeTypingKey(character, shift, layout_mode, caps_lock) == virtual_key;
+#if defined(__linux__) && !defined(__OHOS__)
+      if (layout_mode == KeyboardLayoutMode::WaylandShift)
+        prefer_key = prefer_key && keyboard_.MatchesWaylandShiftKey(virtual_key);
+#endif
       keyboard_.SyncPointerShift(shift);
 #ifdef _WIN32
       // Slint can receive the first letter before the native hook starts.
       // Its text already includes the local toggle. Leave IME keys, AltGr
       // and composed text on their normal paths.
-      if (layout_mode == KeyboardLayoutMode::Text && !control && !alt &&
-          text.size() == 1 && virtual_key >= 'A' && virtual_key <= 'Z' &&
+      if ((layout_mode == KeyboardLayoutMode::Text ||
+           layout_mode == KeyboardLayoutMode::WaylandShift) &&
+          !control && !alt && text.size() == 1 && virtual_key >= 'A' && virtual_key <= 'Z' &&
           UsTypingKey(character).vk == virtual_key && focus_on_stream_window_ &&
           config_center_->IsGlobalKeyboardHookEnabled() &&
           props->caps_lock_.Resolve(caps_lock, true) != caps_lock) {

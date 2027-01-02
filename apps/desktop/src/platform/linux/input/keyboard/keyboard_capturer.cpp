@@ -221,6 +221,10 @@ bool PlatformKeyboardCapturer::CaptureLayoutText(int x11_keycode, KeyboardLayout
   if (typing_key && !(capture_xkb_state_ & consumed & ~(ShiftMask | LockMask))) {
     *typing_key = ImeTypingKey(cp, capture_xkb_state_ & ShiftMask, mode,
                               (capture_xkb_state_ & LockMask) != 0);
+    // Xorg adds 8 to evdev codes. Keep text for a different physical key.
+    if (mode == KeyboardLayoutMode::WaylandShift && *typing_key &&
+        LinuxEvdevKeycodeFromWindowsVk(*typing_key) != x11_keycode - 8)
+      *typing_key = 0;
     if (*typing_key) return false;
   }
   char utf8[8];

@@ -36,6 +36,14 @@ bool WaylandKeyboardState::ShiftActive() const {
   return false;
 }
 
+bool WaylandKeyboardState::MatchesShiftKey(int vk) const {
+  // Slint supplies a layout-resolved character. Its US VK can name a
+  // different physical key, e.g. Z on a QWERTZ keyboard.
+  return Active() && current_.surface == surface_ &&
+         current_.kind == WaylandKeyEvent::Press && ShiftActive() &&
+         LinuxEvdevKeycodeFromWindowsVk(vk) == static_cast<int>(current_.id.second);
+}
+
 void WaylandKeyboardState::Release(Presses::iterator it, uint64_t order) {
   if (it == presses_.end()) return;
   if (!CapturedKeyPress<uint64_t>::IsLater(order, it->second.press.last_down)) return;
