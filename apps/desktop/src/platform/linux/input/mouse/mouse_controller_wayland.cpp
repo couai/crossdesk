@@ -4,7 +4,6 @@
 #include <remote_action.h>
 #include <chrono>
 #include <cmath>
-#include <cstdlib>
 #include <cstring>
 #include <thread>
 
@@ -91,36 +90,6 @@ constexpr uint32_t kPointerPressed = 1u;
 
 constexpr uint32_t kPointerAxisVertical = 0u;
 constexpr uint32_t kPointerAxisHorizontal = 1u;
-constexpr int32_t kKdePortalWheelUnitsPerNotch = 15;
-
-bool IsKdeWaylandSession() {
-  static const bool is_kde = [] {
-    if (const char* full = std::getenv("KDE_FULL_SESSION");
-        full && full[0] != '\0') {
-      return true;
-    }
-    const char* desktop = std::getenv("XDG_CURRENT_DESKTOP");
-    if (!desktop || desktop[0] == '\0') return false;
-    return std::strstr(desktop, "KDE") != nullptr;
-  }();
-  return is_kde;
-}
-
-int32_t ScaleWaylandWheelSteps(int32_t steps, int32_t wheel_delta) {
-  if (steps != 0) {
-    return IsKdeWaylandSession() ? steps * kKdePortalWheelUnitsPerNotch : steps;
-  }
-  if (wheel_delta != 0) {
-    const double units = IsKdeWaylandSession()
-                             ? static_cast<double>(wheel_delta) *
-                                   (static_cast<double>(kKdePortalWheelUnitsPerNotch) / 120.0)
-                             : static_cast<double>(wheel_delta) / 120.0;
-    const int32_t rounded = static_cast<int32_t>(std::lround(units));
-    if (rounded != 0) return rounded;
-    return wheel_delta > 0 ? 1 : -1;
-  }
-  return 0;
-}
 
 constexpr std::array<int, kMouseButtonCount> kWaylandButtons{
     BTN_LEFT, BTN_RIGHT, BTN_MIDDLE, BTN_SIDE, BTN_EXTRA};
@@ -473,6 +442,8 @@ bool PlatformMouseController::InitWaylandPortal() {
       [this](const SharedWaylandPortalSessionInfo& shared_session) {
         dbus_connection_ = shared_session.connection;
         wayland_session_handle_ = shared_session.session_handle;
+        wayland_wheel_units_per_step_ =
+            WaylandWheelUnitsPerStep(dbus_connection_, wayland_session_handle_);
         wayland_touch_granted_ = shared_session.touch_granted;
         wayland_absolute_stream_id_ = shared_session.stream.id;
         wayland_portal_space_width_ = shared_session.stream.width;
@@ -769,6 +740,8 @@ bool PlatformMouseController::InitWaylandPortal() {
     return false;
   }
 
+  wayland_wheel_units_per_step_ =
+      WaylandWheelUnitsPerStep(dbus_connection_, wayland_session_handle_);
   last_display_index_ = -1;
   logged_wayland_display_info_ = false;
   last_logged_wayland_stream_ = 0;
@@ -814,6 +787,7 @@ void PlatformMouseController::CleanupWaylandPortal() {
   wayland_portal_space_width_ = 0;
   wayland_portal_space_height_ = 0;
   wayland_absolute_scale_ = 1.0;
+  wayland_wheel_units_per_step_ = 1;
   using_shared_wayland_session_ = false;
 }
 
@@ -915,31 +889,18 @@ int PlatformMouseController::SendWaylandMouseCommand(const Mouse& mouse, int dis
       wayland_absolute_disabled_logged_ = false;
       return 0;
     }
-    case MouseFlag::wheel_vertical: {
-      const int32_t steps = ScaleWaylandWheelSteps(mouse.s, mouse.wheel_delta);
-      if (steps == 0) {
-        return 0;
-      }
-      if (!NotifyWaylandPointerAxisDiscrete(kPointerAxisVertical, steps)) {
-        return -3;
-      }
-      break;
-    }
+    case MouseFlag::wheel_vertical:
     case MouseFlag::wheel_horizontal: {
-      const int32_t steps = ScaleWaylandWheelSteps(mouse.s, mouse.wheel_delta);
-      if (steps == 0) {
-        return 0;
-      }
-      if (!NotifyWaylandPointerAxisDiscrete(kPointerAxisHorizontal, steps)) {
-        return -3;
-      }
-      break;
+      if (mouse.s == 0) return 0;
+      const auto axis = mouse.flag == MouseFlag::wheel_vertical
+                            ? kPointerAxisVertical
+                            : kPointerAxisHorizontal;
+      const int32_t steps = mouse.s * wayland_wheel_units_per_step_;
+      return NotifyWaylandPointerAxisDiscrete(axis, steps) ? 0 : -3;
     }
     default:
       return -1;
   }
-
-  return 0;
 #else
   (void)mouse;
   (void)require_absolute;

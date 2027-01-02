@@ -238,8 +238,9 @@ std::vector<Step> BuildInputSteps(const json &a, const InputGeometry &o) {
       throw std::invalid_argument("INVALID_DIRECTION");
     const int ticks = Number(a, "ticks", 1, 10, 1);
     point(a, 0);
+    // Mouse::s carries whole notches. The host converts them to native units.
     point(a, 10, direction == "left" || direction == "right" ? 8 : 7,
-          (direction == "up" || direction == "right" ? 120 : -120) * ticks);
+          direction == "up" || direction == "right" ? ticks : -ticks);
   } else if (type == "drag") {
     Fields(a, {"type", "path", "duration_ms", "button", "modifiers"});
     const auto button = a.contains("button") ? String(a, "button", 8) : "left";

@@ -95,6 +95,7 @@ class PlatformMouseController final : public MouseController {
   int wayland_portal_space_width_ = 0;
   int wayland_portal_space_height_ = 0;
   double wayland_absolute_scale_ = 1.0;
+  int32_t wayland_wheel_units_per_step_ = 1;
   bool wayland_portal_unavailable_ = false;
   bool require_shared_wayland_session_ = false;
   bool using_shared_wayland_session_ = false;

@@ -103,7 +103,7 @@ enum ServiceCommandFlag : int { send_sas = 0, lock_workstation };
 // Largest relative displacement accepted from one packet, in host pixels.
 inline constexpr float kMaxRelativeMouseDelta = 10000.0f;
 
-// Legacy wheel steps are signed. Allow the CLI's 10 x 120 maximum while
+// Accept the 10 x 120 maximum from older CLI senders while
 // bounding the number of button pairs X11 emits for a single action.
 inline constexpr int kMaxWheelSteps = 1200;
 
@@ -130,7 +130,7 @@ struct TouchContact {
 struct Mouse {
   float x;
   float y;
-  int s;
+  int s;  // Signed whole wheel notches.
   MouseFlag flag;
   // Position-free packet: the host must not warp the pointer to (x, y).
   bool relative;
