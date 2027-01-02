@@ -33,6 +33,8 @@ struct SharedWaylandPortalSessionInfo {
 };
 
 #if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+int32_t WaylandWheelUnitsPerStep(DBusConnection* connection,
+                                 const std::string& session);
 WaylandPortalStream ReadWaylandPortalStream(DBusConnection* connection,
                                             const std::string& session,
                                             DBusMessageIter* streams);

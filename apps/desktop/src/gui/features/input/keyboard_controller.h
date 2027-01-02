@@ -61,6 +61,7 @@ public:
                      const std::string& text = {}, bool prefer_key = false);
 #if defined(__linux__) && !defined(__OHOS__)
   bool UsesWaylandWindow() const { return wayland_keyboard_.Active(); }
+  bool MatchesWaylandShiftKey(int vk) const { return wayland_keyboard_.MatchesShiftKey(vk); }
   void SetWaylandSurface(void* surface) {
     wayland_keyboard_.SetSurface(reinterpret_cast<uintptr_t>(surface));
   }

@@ -1,10 +1,13 @@
 #include "wayland_portal_shared.h"
 
+#include <array>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <string_view>
 
 #if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
 #include <dbus/dbus.h>
@@ -58,27 +61,33 @@ bool ReadStreamInteger(DBusMessageIter* iter, int* value) {
   return true;
 }
 
+using Message = std::unique_ptr<DBusMessage, decltype(&dbus_message_unref)>;
+
+// Different portal implementations can share the same desktop. Check which
+// backend actually exports this session without starting another service.
+Message BackendSessionVersion(DBusConnection* connection, const std::string& session,
+                              const char* backend) {
+  if (!connection || session.empty()) return {nullptr, dbus_message_unref};
+  Message probe(dbus_message_new_method_call(backend, session.c_str(),
+                                            DBUS_INTERFACE_PROPERTIES, "Get"),
+                dbus_message_unref);
+  if (!probe) return {nullptr, dbus_message_unref};
+  dbus_message_set_auto_start(probe.get(), false);
+  const char* interface = "org.freedesktop.impl.portal.Session";
+  const char* property = "version";
+  if (!dbus_message_append_args(probe.get(), DBUS_TYPE_STRING, &interface,
+                                DBUS_TYPE_STRING, &property, DBUS_TYPE_INVALID))
+    return {nullptr, dbus_message_unref};
+  return {dbus_connection_send_with_reply_and_block(connection, probe.get(), 1000, nullptr),
+          dbus_message_unref};
+}
+
 // The portal forwards absolute coordinates to Mutter in stream pixels. Its
 // published monitor position and bounds, however, come from the logical layout.
 double MutterAbsoluteScale(DBusConnection* connection,
                            const std::string& session, int x, int y) {
-  using Message = std::unique_ptr<DBusMessage, decltype(&dbus_message_unref)>;
-  // A Mutter desktop can also run other portal implementations. Only apply
-  // its legacy coordinate conversion to a session exported by the GNOME
-  // backend.
-  Message probe(dbus_message_new_method_call(
-                    "org.freedesktop.impl.portal.desktop.gnome",
-                    session.c_str(), DBUS_INTERFACE_PROPERTIES, "Get"),
-                dbus_message_unref);
-  if (!probe) return 1.0;
-  dbus_message_set_auto_start(probe.get(), false);
-  const char* interface = "org.freedesktop.impl.portal.Session";
-  const char* property = "version";
-  dbus_message_append_args(probe.get(), DBUS_TYPE_STRING, &interface,
-                           DBUS_TYPE_STRING, &property, DBUS_TYPE_INVALID);
-  Message version(dbus_connection_send_with_reply_and_block(
-                      connection, probe.get(), 1000, nullptr),
-                  dbus_message_unref);
+  auto version = BackendSessionVersion(connection, session,
+                                       "org.freedesktop.impl.portal.desktop.gnome");
   if (!version || !dbus_message_has_signature(version.get(), "v")) return 1.0;
 
   constexpr char service[] = "org.gnome.Mutter.DisplayConfig";
@@ -139,10 +148,59 @@ double MutterAbsoluteScale(DBusConnection* connection,
   return 1.0;
 }
 
+bool UsesLegacyKWinInput(std::string_view info) {
+  constexpr std::array<unsigned, 3> first_libei_version{6, 8, 80};
+  constexpr std::string_view label = "KWin version: ";
+  const auto start = info.find(label);
+  if (start == std::string_view::npos || (start && info[start - 1] != '\n')) return false;
+  info.remove_prefix(start + label.size());
+  auto version = info.substr(0, info.find('\n'));
+  std::array<unsigned, 3> parts{};
+  for (size_t i = 0; i < parts.size(); ++i) {
+    if (i) {
+      if (version.empty() || version.front() != '.') return false;
+      version.remove_prefix(1);
+    }
+    const auto [end, error] =
+        std::from_chars(version.data(), version.data() + version.size(), parts[i]);
+    if (error != std::errc{}) return false;
+    version.remove_prefix(end - version.data());
+  }
+  return version.empty() && parts[0] >= 5 && parts < first_libei_version;
+}
+
 #endif
 }  // namespace
 
 #if defined(CROSSDESK_HAS_WAYLAND_CAPTURER) && CROSSDESK_HAS_WAYLAND_CAPTURER
+int32_t WaylandWheelUnitsPerStep(DBusConnection* connection,
+                                 const std::string& session) {
+  auto version = BackendSessionVersion(connection, session,
+                                       "org.freedesktop.impl.portal.desktop.kde");
+  // Older KDE sessions returned the integer directly instead of a variant.
+  if (!version || (!dbus_message_has_signature(version.get(), "v") &&
+                   !dbus_message_has_signature(version.get(), "i")))
+    return 1;
+
+  // The portal API version did not change when Plasma switched to libei.
+  // Use the running KWin version as a proxy, keeping native steps if unknown.
+  Message query(dbus_message_new_method_call("org.kde.KWin", "/KWin", "org.kde.KWin",
+                                            "supportInformation"),
+                dbus_message_unref);
+  if (!query) return 1;
+  dbus_message_set_auto_start(query.get(), false);
+  Message reply(dbus_connection_send_with_reply_and_block(connection, query.get(), 500, nullptr),
+                dbus_message_unref);
+  const char* info = nullptr;
+  if (!reply || !dbus_message_get_args(reply.get(), nullptr, DBUS_TYPE_STRING, &info,
+                                       DBUS_TYPE_INVALID))
+    return 1;
+
+  // KWin fake input forwards continuous axis units (10 per notch in Qt and
+  // GTK). The libei backend already sends discrete steps.
+  return UsesLegacyKWinInput(info) ? 10 : 1;
+}
+
 WaylandPortalStream ReadWaylandPortalStream(DBusConnection* connection,
                                             const std::string& session,
                                             DBusMessageIter* streams) {

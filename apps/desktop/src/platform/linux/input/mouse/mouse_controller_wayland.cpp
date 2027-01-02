@@ -4,7 +4,6 @@
 #include <remote_action.h>
 #include <chrono>
 #include <cmath>
-#include <cstdlib>
 #include <cstring>
 #include <thread>
 
@@ -443,6 +442,8 @@ bool PlatformMouseController::InitWaylandPortal() {
       [this](const SharedWaylandPortalSessionInfo& shared_session) {
         dbus_connection_ = shared_session.connection;
         wayland_session_handle_ = shared_session.session_handle;
+        wayland_wheel_units_per_step_ =
+            WaylandWheelUnitsPerStep(dbus_connection_, wayland_session_handle_);
         wayland_touch_granted_ = shared_session.touch_granted;
         wayland_absolute_stream_id_ = shared_session.stream.id;
         wayland_portal_space_width_ = shared_session.stream.width;
@@ -739,6 +740,8 @@ bool PlatformMouseController::InitWaylandPortal() {
     return false;
   }
 
+  wayland_wheel_units_per_step_ =
+      WaylandWheelUnitsPerStep(dbus_connection_, wayland_session_handle_);
   last_display_index_ = -1;
   logged_wayland_display_info_ = false;
   last_logged_wayland_stream_ = 0;
@@ -784,6 +787,7 @@ void PlatformMouseController::CleanupWaylandPortal() {
   wayland_portal_space_width_ = 0;
   wayland_portal_space_height_ = 0;
   wayland_absolute_scale_ = 1.0;
+  wayland_wheel_units_per_step_ = 1;
   using_shared_wayland_session_ = false;
 }
 
@@ -885,31 +889,18 @@ int PlatformMouseController::SendWaylandMouseCommand(const Mouse& mouse, int dis
       wayland_absolute_disabled_logged_ = false;
       return 0;
     }
-    case MouseFlag::wheel_vertical: {
-      if (mouse.s == 0) {
-        return 0;
-      }
-      if (!NotifyWaylandPointerAxisDiscrete(kPointerAxisVertical,
-                                            mouse.s)) {
-        return -3;
-      }
-      break;
-    }
+    case MouseFlag::wheel_vertical:
     case MouseFlag::wheel_horizontal: {
-      if (mouse.s == 0) {
-        return 0;
-      }
-      if (!NotifyWaylandPointerAxisDiscrete(kPointerAxisHorizontal,
-                                            mouse.s)) {
-        return -3;
-      }
-      break;
+      if (mouse.s == 0) return 0;
+      const auto axis = mouse.flag == MouseFlag::wheel_vertical
+                            ? kPointerAxisVertical
+                            : kPointerAxisHorizontal;
+      const int32_t steps = mouse.s * wayland_wheel_units_per_step_;
+      return NotifyWaylandPointerAxisDiscrete(axis, steps) ? 0 : -3;
     }
     default:
       return -1;
   }
-
-  return 0;
 #else
   (void)mouse;
   (void)require_absolute;

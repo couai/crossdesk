@@ -775,7 +775,13 @@ void PeerEventHandler::OnReceiveDataBuffer(
         auto layout_mode = KeyboardLayoutMode::Physical;
         if (remote_action.i.supports_text_input) {
           layout_mode = KeyboardLayoutMode::PhysicalWithText;
-          if (platform == HostPlatform::Linux) layout_mode = KeyboardLayoutMode::Text;
+          if (platform == HostPlatform::Linux) {
+            // Only a confirmed Wayland portal needs the Shift workaround.
+            // X11 resolves text against the host's active XKB layout.
+            layout_mode = remote_action.i.uses_wayland_pointer
+                              ? KeyboardLayoutMode::WaylandShift
+                              : KeyboardLayoutMode::Text;
+          }
 #if defined(__linux__) && !defined(__OHOS__)
           // Sending '?' as text bypasses the Windows IME. Forward Shift+/
           // so the host can choose between full-width and ASCII punctuation.

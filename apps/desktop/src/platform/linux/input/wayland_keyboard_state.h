@@ -40,6 +40,7 @@ class WaylandKeyboardState {
   bool Active() const { return surface_ != 0; }
   void ClearPressed() { presses_.clear(); }
   bool ShiftActive() const;
+  bool MatchesShiftKey(int vk) const;
   void Observe(uint64_t surface, uint32_t seat, WaylandKeyEvent kind,
                uint32_t value, uint64_t order);
   // Called only from the focused Slint handler that forwards a remote key.
